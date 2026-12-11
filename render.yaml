@@ -1,0 +1,9 @@
+# Render blueprint: New + > Blueprint > pick this repo. PORT is set by Render.
+services:
+  - type: web
+    name: sampatis-eye
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /

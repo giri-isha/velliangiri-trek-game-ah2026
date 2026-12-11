@@ -1,0 +1,39 @@
+import { useEffect, useState } from 'react';
+import { socket } from './socket';
+import Story from './Story';
+import Lobby from './Lobby';
+import Game from './Game';
+
+export default function App() {
+  const [story, setStory] = useState(true);
+  const [lobby, setLobby] = useState(null);
+  const [game, setGame] = useState(null);
+  const [result, setResult] = useState(null);
+  const [board, setBoard] = useState([]);
+
+  useEffect(() => {
+    const onState = (s) => setLobby(s);
+    const onStart = (g) => { setResult(null); setGame(g); };
+    const onOver = (r) => setResult(r);
+    socket.on('room:state', onState);
+    socket.on('game:start', onStart);
+    socket.on('game:over', onOver);
+    socket.on('leaderboard', setBoard);
+    socket.emit('leaderboard:get', setBoard);
+    return () => {
+      socket.off('room:state', onState);
+      socket.off('game:start', onStart);
+      socket.off('game:over', onOver);
+      socket.off('leaderboard', setBoard);
+    };
+  }, []);
+
+  const role = lobby?.players.find((p) => p.id === socket.id)?.role;
+
+  if (game) {
+    return <Game map={game.map} role={role} result={result} board={board}
+      onExit={() => { setGame(null); setResult(null); }} />;
+  }
+  if (story) return <Story onDone={() => setStory(false)} />;
+  return <Lobby lobby={lobby} board={board} />;
+}
