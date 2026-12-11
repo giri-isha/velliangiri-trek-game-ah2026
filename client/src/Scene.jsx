@@ -93,7 +93,7 @@ export default function Scene({ mood = 'night', cast = 'title', children }) {
         </>}
         {cast === 'watch' && <g className="hover"><Eagle x={520} y={330} size={1.5} fill="#060a1c" /></g>}
         {cast === 'title' && <g className="hover"><Eagle x={1010} y={300} size={1.25} fill="#060a1c" /></g>}
-        {cast === 'rise' && <g className="soar"><Eagle x={1180} y={250} size={1.5} fill="#3a2440" /></g>}
+        {cast === 'rise' && <g className="soar"><Eagle x={1340} y={120} size={1.1} fill="#3a2440" /></g>}
 
         <path d={HILLS[0]} fill={m.hills[0]} />
         <ellipse className="drift" cx="500" cy="640" rx="620" ry="46" fill="#fff" opacity="0.1" filter="url(#soft)" />
