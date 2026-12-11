@@ -7,6 +7,8 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@fontsource/mukta": "^5.3.1",
+    "@fontsource/yatra-one": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "socket.io-client": "^4.8.4"

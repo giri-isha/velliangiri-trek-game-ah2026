@@ -38,9 +38,12 @@ try {
   // Both are Seekers by default, so the round can't start yet
   assert.equal((await sky.emitWithAck('game:start')).ok, false);
   sky.emit('role:pick', 'sky');
+  sky.emit('chapter:pick', 'nope'); sky.emit('chapter:pick', 'foothills');
   const started = once(seeker, 'game:start');
   assert.equal((await sky.emitWithAck('game:start')).ok, true);
-  const { map } = await started;
+  const { map, total } = await started;
+  assert.equal(total, 6);
+  assert.equal(map.w, 56);
 
   // The Seeker visits every pilgrim, then a lamp: all 8 come home
   const over = once(seeker, 'game:over');
@@ -50,10 +53,10 @@ try {
   });
   const result = await over;
   assert.equal(result.allHome, true);
-  assert.equal(result.feathers, 8);
-  assert.ok(result.score >= 1100);
+  assert.equal(result.feathers, 6);
+  assert.ok(result.score >= 900);
   const board = await seeker.emitWithAck('leaderboard:get');
-  assert.deepEqual(board[0], { kul: 'Garuda', score: result.score, feathers: 8, total: 8 });
+  assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Dusk on the Foothills', score: result.score, feathers: 6, total: 6 });
 
   sky.close(); seeker.close();
   console.log('ok', result);

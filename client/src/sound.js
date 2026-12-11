@@ -26,6 +26,7 @@ export const sfx = {
   pickup: () => tone(520, 0.18, { to: 780 }),
   feather: () => chord([784, 988, 1175, 1568], 0.6, 0.09, 0.1),
   mist: () => tone(170, 1.5, { to: 110, gain: 0.1 }),
+  herd: () => { tone(90, 1.1, { to: 140, type: 'sawtooth', gain: 0.07 }); tone(140, 0.9, { to: 70, type: 'sawtooth', gain: 0.06, delay: 0.9 }); },
   home: () => chord([523, 659, 784, 1047, 1319], 1.8, 0.2, 0.09),
   night: () => chord([392, 330, 262], 1.6, 0.3, 0.09),
 };

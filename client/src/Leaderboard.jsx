@@ -2,10 +2,14 @@ export default function Leaderboard({ rows }) {
   if (!rows?.length) return null;
   return (
     <div className="board">
-      <h3>Kul leaderboard</h3>
+      <h2>Kul leaderboard</h2>
       <ol>
-        {rows.map((r, i) => (
-          <li key={i}><span>{r.kul}</span><span>{r.feathers}/{r.total} home · {r.score}</span></li>
+        {rows.slice(0, 5).map((r, i) => (
+          <li key={i}>
+            <span className="board-kul">{r.kul}</span>
+            <span className="board-note">{r.chapter}, {r.feathers} of {r.total} home</span>
+            <span className="board-score">{r.score}</span>
+          </li>
         ))}
       </ol>
     </div>
