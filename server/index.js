@@ -134,11 +134,12 @@ io.on('connection', (socket) => {
     ack?.({ ok: true });
   });
 
-  // A question between hills: each trekker answers once, and each right answer adds to the Kul's score
+  // A question between hills: each trekker answers once, and each right answer adds to the Kul's score.
+  // Answers are kept by user ID, so leaving and rejoining does not earn a second try.
   socket.on('quiz:answer', (choice, ack) => {
-    const quiz = room?.quiz;
-    if (!quiz || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(socket.id)) return;
-    quiz.answered.add(socket.id);
+    const quiz = room?.quiz, uid = room?.players[socket.id]?.uid;
+    if (!quiz || !uid || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(uid)) return;
+    quiz.answered.add(uid);
     ack(answer(room, quiz.n, choice));
   });
 
@@ -147,14 +148,14 @@ io.on('connection', (socket) => {
   socket.on('spot:open', (id, ack) => {
     const spot = spotFor(id), p = room?.players[socket.id];
     if (typeof ack !== 'function') return;
-    if (!spot || !p || spot.done.has(socket.id) || dist(p, spot) > 2.5) return ack({ ok: false });
-    spot.open.add(socket.id);
+    if (!spot || !p || spot.done.has(p.uid) || dist(p, spot) > 2.5) return ack({ ok: false });
+    spot.open.add(p.uid);
     ack({ ok: true, q: QUIZ[spot.n].q, options: QUIZ[spot.n].options });
   });
   socket.on('spot:answer', ({ id, choice } = {}, ack) => {
-    const spot = spotFor(id);
-    if (!spot || typeof ack !== 'function' || !Number.isInteger(choice) || !spot.open.has(socket.id) || spot.done.has(socket.id)) return;
-    spot.done.add(socket.id);
+    const spot = spotFor(id), uid = room?.players[socket.id]?.uid;
+    if (!spot || typeof ack !== 'function' || !Number.isInteger(choice) || !spot.open.has(uid) || spot.done.has(uid)) return;
+    spot.done.add(uid);
     ack(answer(room, spot.n, choice));
   });
 
