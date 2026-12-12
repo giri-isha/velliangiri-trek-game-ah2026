@@ -135,10 +135,10 @@ io.on('connection', (socket) => {
   });
 
   // A question between hills: each trekker answers once, and each right answer adds to the Kul's score.
-  // Answers are kept by user ID, so leaving and rejoining does not earn a second try.
+  // Only those who climbed the hill may answer, once each by user ID, so leaving and rejoining earns nothing.
   socket.on('quiz:answer', (choice, ack) => {
     const quiz = room?.quiz, uid = room?.players[socket.id]?.uid;
-    if (!quiz || !uid || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(uid)) return;
+    if (!quiz || !quiz.climbers.has(uid) || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(uid)) return;
     quiz.answered.add(uid);
     ack(answer(room, quiz.n, choice));
   });
@@ -280,7 +280,7 @@ function endGame(room, arrived) {
     for (const p of Object.values(room.players)) progress.set(p.uid, Math.max(progress.get(p.uid) ?? 0, Math.min(hill + 1, HILLS.length - 1)));
     saveProgress();
   }
-  room.quiz = last ? null : { n: nextQuestion(room), answered: new Set() };
+  room.quiz = last ? null : { n: nextQuestion(room), answered: new Set(), climbers: new Set(Object.values(room.players).map((p) => p.uid)) };
   room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length; room.climbed += arrived ? 1 : 0;
   // One leaderboard row per journey, updated after every hill
   const entry = (room.entry ??= {});

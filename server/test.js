@@ -106,6 +106,12 @@ try {
   assert.deepEqual(await raised, { score: result.score + 50, quizScore: 100 });
   const wrong = await mate.emitWithAck('quiz:answer', (asked.options.indexOf(asked.a) + 1) % 4);
   assert.deepEqual([wrong.correct, wrong.answer], [false, asked.options.indexOf(asked.a)]);
+  // Someone who joins after the hill cannot answer its question
+  const late = await connect();
+  assert.equal((await late.emitWithAck('room:join', { code, name: 'Late', uid: 'late' })).ok, true);
+  late.emit('quiz:answer', asked.options.indexOf(asked.a), () => assert.fail('a late joiner scored'));
+  await new Promise((res) => setTimeout(res, 200));
+  late.close();
 
   const board = await mate.emitWithAck('leaderboard:get');
   assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Hill 1 of 7', score: result.score + 50, feathers: 2, total: 2 });
