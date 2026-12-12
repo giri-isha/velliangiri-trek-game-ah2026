@@ -1,4 +1,4 @@
-/* Seven Hills. Palette: a moonlit night on the hill, warmed only by lamp flame. */
+/* Hill Trek. Palette: a moonlit night on the hill, warmed only by lamp flame. */
 :root {
   --night: #050814;
   --indigo: #0e1738;
@@ -41,6 +41,7 @@ input::placeholder { color: #6b7493; }
 .scene { position: fixed; inset: 0; overflow: hidden; background: var(--night); }
 .scene-art { position: absolute; inset: 0; width: 100%; height: 100%; animation: fade 1.2s; }
 .scene-body { position: relative; height: 100%; overflow-y: auto; }
+.scene-body:focus, .help-body:focus { outline: none; } /* the whole screen; focused only so keys scroll it */
 .star { animation: twinkle 4s infinite; }
 .lamp { animation: twinkle 3.2s infinite; }
 .soar { animation: soar 9s ease-in-out infinite alternate; }
@@ -157,11 +158,6 @@ input::placeholder { color: #6b7493; }
 .map-key .k-top { background: #ffe7a0; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); border-radius: 0; }
 .map-key .k-lost { background: #ff8f3a; box-shadow: 0 0 0 2px rgba(255, 143, 58, 0.4); }
 .map-key .k-lamp { background: #ffae5a; width: 7px; height: 7px; }
-.map-key .k-route { border-radius: 0; height: 0; width: 14px; border-top: 2px dashed #ffe7a0; }
-.way-arrow { position: fixed; top: 132px; left: 50%; margin-left: -22px; width: 44px; height: 44px; pointer-events: none;
-  background: var(--flame); clip-path: polygon(50% 0, 100% 70%, 62% 58%, 62% 100%, 38% 100%, 38% 58%, 0 70%);
-  opacity: 0.85; }
-.way-arrow[hidden] { display: none; }
 .toast { position: fixed; top: 84px; left: 50%; translate: -50% 0; background: var(--panel); border: 1px solid rgba(242, 196, 109, 0.5);
   border-radius: 999px; padding: 8px 22px; font-weight: 600; color: #ffe2a8; pointer-events: none; animation: toast 4.5s forwards; white-space: nowrap; }
 @keyframes toast { from { opacity: 0; transform: translateY(-8px); } 8%, 80% { opacity: 1; transform: none; } to { opacity: 0; } }

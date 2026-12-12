@@ -20,11 +20,13 @@ const HILLS = [
 // A button that opens the instructions. `hotkey` also opens them with the H key.
 export default function Help({ className = 'btn ghost', hotkey = false }) {
   const ref = useRef(null);
+  // Focus the text, not the Close button, so arrow keys and Page Down scroll it
+  const open = () => { ref.current.showModal(); ref.current.querySelector('.help-body').focus(); };
   useEffect(() => {
     if (!hotkey) return;
     const onKey = (e) => {
       if (e.key.toLowerCase() !== 'h' || e.repeat) return;
-      ref.current.open ? ref.current.close() : ref.current.showModal();
+      ref.current.open ? ref.current.close() : open();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -32,13 +34,13 @@ export default function Help({ className = 'btn ghost', hotkey = false }) {
 
   return (
     <>
-      <button type="button" className={className} onClick={(e) => { e.currentTarget.blur(); ref.current.showModal(); }}>How to play</button>
+      <button type="button" className={className} onClick={(e) => { e.currentTarget.blur(); open(); }}>How to play</button>
       <dialog ref={ref} className="help" onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
         <header>
           <h2>How to play</h2>
           <form method="dialog"><button className="btn">Close</button></form>
         </header>
-        <div className="help-body">
+        <div className="help-body" tabIndex={-1}>
           <section>
             <h3>The aim</h3>
             <p>You are a group of one to four trekkers climbing the seven hills of Velliangiri by night.

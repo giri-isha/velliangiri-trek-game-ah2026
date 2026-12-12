@@ -15,8 +15,8 @@ assert.equal(a.pilgrims.length, 8);
 assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the stream
 assert.equal(a.markers.length, 6);
 
-// Directions: from the start of the trail, the route always leads to the top, on open and crowded hills alike
-for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 7, streamW: 4, ledgeGap: 5 }]]) {
+// Directions: from the start of the trail, the route always leads to the top, on open, crowded and big hills alike
+for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 102, h: 69, rocks: 0.05, ledgeGap: 4, groves: 0 }]]) {
   const m = generateMap(seed, opts), route = routeFrom(m, routeField(m), m.spawn.x, m.spawn.y, 1e4);
   const end = route.at(-1);
   assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);
@@ -47,7 +47,7 @@ try {
   const started = once(mate, 'game:start');
   assert.equal((await sky.emitWithAck('game:start')).ok, true);
   const { map, total, hill } = await started;
-  assert.deepEqual([hill, total, map.w], [0, 2, 44]);
+  assert.deepEqual([hill, total, map.w], [0, 2, 66]);
 
   // Steps-to-the-top for every walkable tile; one trekker leads each companion along it
   const steps = map.tiles.map((r) => r.map(() => Infinity));

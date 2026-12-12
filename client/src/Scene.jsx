@@ -113,7 +113,10 @@ export default function Scene({ mood = 'night', cast = 'title', children }) {
             fill={i % 3 ? '#ffb24d' : '#ff6a2a'} style={{ animationDelay: `${rnd(9, i) * 4}s` }} />
         ))}
       </svg>
-      <div className="scene-body">{children}</div>
+      {/* Takes focus unless something inside has it, so arrow keys, Page Down and Space scroll the screen */}
+      <div className="scene-body" tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }}>
+        {children}
+      </div>
     </div>
   );
 }

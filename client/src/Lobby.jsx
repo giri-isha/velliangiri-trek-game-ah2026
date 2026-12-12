@@ -17,7 +17,7 @@ export default function Lobby({ lobby, board, onStory }) {
       <Scene mood="night" cast="none">
         <main className="title-screen">
           <section className="title-block">
-            <h1>Seven Hills</h1>
+            <h1>Hill Trek</h1>
             <p className="pitch">A night pilgrimage up Velliangiri, for one to four friends. Walk by lantern light,
               find the companions who strayed, and reach the top of every hill together.</p>
             <p className="lore">Velliangiri is Thenkailayam, the Kailash of the South. For centuries pilgrims have

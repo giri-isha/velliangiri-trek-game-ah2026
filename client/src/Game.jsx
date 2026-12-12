@@ -8,7 +8,7 @@ import {
 } from './models';
 import End from './End';
 import Help from './Help';
-import { BLOCKED, routeField, routeFrom } from './route';
+import { BLOCKED } from './route';
 
 // Tuning
 const SPEED = 4; // tiles per second
@@ -20,7 +20,6 @@ const HEARING = 11; // tiles within which a strayed companion's lantern shows th
 const ANSWER_MS = 5000; // after anyone calls out, every strayed companion shows on the map this long
 const LAMP_LIGHTS = 6; // real lights shared among the nearest lamps
 const HILLS = 7;
-const TRAIL = 9, TRAIL_GAP = 0.9; // glowing dots on the ground showing the way to the top
 const MAP_R = 15; // round map: tiles from you to its rim
 const MAP_COLORS = ['#1f3b27', '#8a7351', '#2c5c9c', '#a8d4ff', '#163020', '#55545c', '#4f6b78']; // by tile type; stepping stones stand out
 const THICKET = 4, SLICK = 6;
@@ -41,7 +40,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   const { map, total, hill } = game;
   const canvasRef = useRef(null);
   const mapRef = useRef(null);
-  const arrowRef = useRef(null);
   const resultRef = useRef(null);
   resultRef.current = result;
   const [hud, setHud] = useState({ found: 0, timeLeft: game.seconds, mist: 0 });
@@ -135,9 +133,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       color: '#ffe296', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide,
     }));
     ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
-    // The way to the top: a line of small lights on the ground, drifting uphill
-    const field = routeField(map);
-    const trail = Array.from({ length: TRAIL }, () => { const g = glow('#ffe7a0', 0.55); scene.add(g); return g; });
 
     // Map overlay: the terrain is drawn once, one pixel a tile, then scaled up each frame under the markers
     const terrain = document.createElement('canvas'); terrain.width = map.w; terrain.height = map.h;
@@ -180,6 +175,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     };
     const onCry = (c) => { cry = { ...c, at: performance.now() }; sfx.cry(); };
     const onKeyDown = (e) => {
+      if (resultRef.current) return; // round over: leave arrows and Space to scroll the end screen
       const k = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
       if (k === 'm' && !e.repeat) setMuted(toggleMute());
@@ -363,27 +359,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         ring.position.set(cry.x, 0.5, cry.y); ring.scale.setScalar(1 + k * 16); ring.material.opacity = 1 - k;
       }
 
-      // The way to the top, from where you stand
-      const route = over ? [] : routeFrom(map, field, me.x, me.y);
-      const line = [{ x: me.x, y: me.y }, ...route];
-      let seg = 0, segStart = 0;
-      trail.forEach((g, i) => {
-        const at = 0.9 + i * TRAIL_GAP + ((t * 1.3) % TRAIL_GAP); // how far along the route this dot is
-        while (seg < line.length - 1 && segStart + Math.hypot(line[seg + 1].x - line[seg].x, line[seg + 1].y - line[seg].y) < at) {
-          segStart += Math.hypot(line[seg + 1].x - line[seg].x, line[seg + 1].y - line[seg].y); seg++;
-        }
-        g.visible = seg < line.length - 1;
-        if (!g.visible) return;
-        const a = line[seg], b = line[seg + 1], k = (at - segStart) / Math.hypot(b.x - a.x, b.y - a.y);
-        g.position.set(a.x + (b.x - a.x) * k, 0.35, a.y + (b.y - a.y) * k);
-        g.material.opacity = 0.9 * (1 - i / TRAIL); // fades out ahead
-      });
-
-      // First person: an arrow at the top of the view turns towards the route a few steps ahead
-      const ahead = route[Math.min(4, route.length - 1)], arrow = arrowRef.current;
-      arrow.hidden = !first || !ahead;
-      if (!arrow.hidden) arrow.style.transform = `rotate(${Math.atan2(ahead.x - me.x, me.y - ahead.y) - yaw}rad)`;
-
       // Round map, centred on you (and turning with you in first person). The top, and strayed companions
       // just heard answering a call, stay pinned to the rim when out of range, pointing the way to them.
       const rot = first ? -yaw : 0, cos = Math.cos(rot), sin = Math.sin(rot), rim = C - 13 * u;
@@ -396,8 +371,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       mg.fillStyle = '#0c1810'; mg.fillRect(0, 0, C * 2, C * 2); // forest beyond the hill
       mg.save(); mg.translate(C, C); mg.rotate(rot); mg.translate(-me.x * S, -me.y * S);
       mg.drawImage(terrain, 0, 0, map.w * S, map.h * S);
-      mg.strokeStyle = 'rgba(255, 231, 160, 0.95)'; mg.lineWidth = 2.4 * u; mg.setLineDash([4 * u, 4 * u]); mg.lineDashOffset = -t * 12 * u;
-      mg.beginPath(); line.forEach((p, i) => mg[i ? 'lineTo' : 'moveTo'](p.x * S, p.y * S)); mg.stroke(); mg.setLineDash([]);
       mg.restore();
       // Lamps: the ways through the ledges
       for (const l of map.lamps) { const p = at(l.x, l.y); if (!p.off) { dot(p, 5, 'rgba(255, 174, 90, 0.3)'); dot(p, 2.6, '#ffae5a'); } }
@@ -481,14 +454,12 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" />
-      <div ref={arrowRef} className="way-arrow" hidden aria-hidden="true" />
       <div className="minimap">
-        <canvas ref={mapRef} role="img" aria-label="Map around you, with the way to the top, lamps and strayed companions" />
+        <canvas ref={mapRef} role="img" aria-label="Map around you, with the direction of the top, lamps and strayed companions" />
         <ul className="map-key">
           <li><i className="k-top" />Top</li>
           <li><i className="k-lost" />Strayed</li>
           <li><i className="k-lamp" />Lamp</li>
-          <li><i className="k-route" />Route</li>
         </ul>
       </div>
       <header className="hud">
