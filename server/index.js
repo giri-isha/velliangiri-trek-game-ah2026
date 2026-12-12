@@ -49,17 +49,26 @@ const USER_ID = /^[a-z0-9._-]{3,24}$/;
 // A room may start from any hill one of its trekkers has reached
 const unlocked = (room) => Math.max(0, ...Object.values(room.players).map((p) => progress.get(p.uid) ?? 0));
 const QUIZ_POINTS = 50; // for each right answer, from each trekker
-// Mark one trekker's answer to question n, and add the points to the Kul's score if it is right
-function answer(room, n, choice) {
-  const { a, options, note } = QUIZ[n];
+const GROUP_BONUS = 100; // once, when every trekker of two or more answers the same question right
+// Mark one trekker's answer to a question (q: { n, right: Set of user IDs, bonus }) and add any points to the Kul's score.
+// everyone: the user IDs who may answer it and are still in the room.
+function answer(room, q, choice, uid, everyone) {
+  const { a, options, note } = QUIZ[q.n];
   const correct = options[choice] === a;
   if (correct) {
-    room.score += QUIZ_POINTS; room.quizScore += QUIZ_POINTS;
+    q.right.add(uid);
+    let points = QUIZ_POINTS;
+    if (!q.bonus && everyone.length > 1 && everyone.every((u) => q.right.has(u))) {
+      q.bonus = true; points += GROUP_BONUS;
+      io.to(room.code).emit('quiz:bonus', { points: GROUP_BONUS });
+    }
+    room.score += points; room.quizScore += points;
     if (room.entry) { room.entry.score = room.score; leaderboard.sort((x, y) => y.score - x.score); io.emit('leaderboard', leaderboard); }
     io.to(room.code).emit('quiz:score', { score: room.score, quizScore: room.quizScore });
   }
   return { correct, answer: options.indexOf(a), note };
 }
+const uids = (room) => Object.values(room.players).map((p) => p.uid);
 const nextQuestion = (room) => room.quizOrder[room.quizN++ % QUIZ.length];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const walkable = (map, x, y) => {
@@ -140,7 +149,7 @@ io.on('connection', (socket) => {
     const quiz = room?.quiz, uid = room?.players[socket.id]?.uid;
     if (!quiz || !quiz.climbers.has(uid) || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(uid)) return;
     quiz.answered.add(uid);
-    ack(answer(room, quiz.n, choice));
+    ack(answer(room, quiz, choice, uid, uids(room).filter((u) => quiz.climbers.has(u))));
   });
 
   // Question stones on the hill: walk up to one to see its question, then answer it once
@@ -156,7 +165,7 @@ io.on('connection', (socket) => {
     const spot = spotFor(id), uid = room?.players[socket.id]?.uid;
     if (!spot || typeof ack !== 'function' || !Number.isInteger(choice) || !spot.open.has(uid) || spot.done.has(uid)) return;
     spot.done.add(uid);
-    ack(answer(room, spot.n, choice));
+    ack(answer(room, spot, choice, uid, uids(room)));
   });
 
   socket.on('player:move', ({ x, y } = {}) => {
@@ -200,7 +209,7 @@ function startGame(room) {
   room.phase = 'playing';
   room.quiz = null;
   room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0, herd: [], nextHerdAt: ch.herdEvery,
-    spots: map.quizSpots.map((s) => ({ ...s, n: nextQuestion(room), open: new Set(), done: new Set() })) };
+    spots: map.quizSpots.map((s) => ({ ...s, n: nextQuestion(room), open: new Set(), done: new Set(), right: new Set() })) };
   for (const p of Object.values(room.players)) { p.x = map.spawn.x; p.y = map.spawn.y; }
   io.to(room.code).emit('room:state', lobbyState(room));
   io.to(room.code).emit('game:start', { map, hill: room.hill, chapter: ch.name, intro: ch.intro, wind: ch.wind || 0, total: pilgrims.length, seconds });
@@ -280,7 +289,7 @@ function endGame(room, arrived) {
     for (const p of Object.values(room.players)) progress.set(p.uid, Math.max(progress.get(p.uid) ?? 0, Math.min(hill + 1, HILLS.length - 1)));
     saveProgress();
   }
-  room.quiz = last ? null : { n: nextQuestion(room), answered: new Set(), climbers: new Set(Object.values(room.players).map((p) => p.uid)) };
+  room.quiz = last ? null : { n: nextQuestion(room), answered: new Set(), right: new Set(), climbers: new Set(uids(room)) };
   room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length; room.climbed += arrived ? 1 : 0;
   // One leaderboard row per journey, updated after every hill
   const entry = (room.entry ??= {});

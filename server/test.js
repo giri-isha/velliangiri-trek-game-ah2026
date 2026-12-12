@@ -70,6 +70,16 @@ try {
   assert.equal((await sky.emitWithAck('spot:answer', { id: 0, choice: q.options.indexOf(q.a) })).correct, true);
   assert.equal((await sky.emitWithAck('spot:open', 0)).ok, false); // answered
 
+  // Both trekkers right at the same stone: 50 each, plus the group bonus of 100
+  const both = map.quizSpots[1], bonus = once(mate, 'quiz:bonus');
+  for (const s of [sky, mate]) {
+    s.emit('player:move', both);
+    const { q: text } = await s.emitWithAck('spot:open', 1);
+    const it = QUIZ.find((x) => x.q === text);
+    assert.equal((await s.emitWithAck('spot:answer', { id: 1, choice: it.options.indexOf(it.a) })).correct, true);
+  }
+  assert.deepEqual(await bonus, { points: 100 });
+
   // Steps-to-the-top for every walkable tile; one trekker leads each companion along it
   const steps = map.tiles.map((r) => r.map(() => Infinity));
   const queue = [[Math.floor(map.goal.x), Math.floor(map.goal.y), 0]];
@@ -102,8 +112,8 @@ try {
   const asked = QUIZ.find((q) => q.q === result.quiz.q);
   const raised = once(mate, 'quiz:score');
   assert.equal((await sky.emitWithAck('quiz:answer', asked.options.indexOf(asked.a))).correct, true);
-  assert.equal(result.quizScore, 50); // from the question stone
-  assert.deepEqual(await raised, { score: result.score + 50, quizScore: 100 });
+  assert.equal(result.quizScore, 250); // 50 at the first stone, 50 + 50 + 100 at the second
+  assert.deepEqual(await raised, { score: result.score + 50, quizScore: 300 }); // one right, one wrong: no bonus
   const wrong = await mate.emitWithAck('quiz:answer', (asked.options.indexOf(asked.a) + 1) % 4);
   assert.deepEqual([wrong.correct, wrong.answer], [false, asked.options.indexOf(asked.a)]);
   // Someone who joins after the hill cannot answer its question

@@ -90,6 +90,7 @@ export default function Help({ className = 'btn ghost', hotkey = false }) {
               <div><dt>No companion left behind</dt><dd>300</dd></div>
               <div><dt>Each second to spare</dt><dd>2</dd></div>
               <div><dt>Each right answer, at a question stone or between hills, from each trekker</dt><dd>50</dd></div>
+              <div><dt>Group bonus: every trekker in a group of two or more answers the same question right</dt><dd>100</dd></div>
             </dl>
             <p>Scores add up across the seven hills. Your Kul's total goes on the leaderboard.
               Each hill unlocks once you have climbed the one below it, and your progress is saved under your user ID. If night catches you, try the same hill again.</p>

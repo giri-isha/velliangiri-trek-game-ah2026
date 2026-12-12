@@ -223,6 +223,8 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
     socket.on('game:tick', onTick);
     socket.on('sky:cry', onCry);
+    const onBonus = ({ points }) => say(`Everyone got it right: +${points} group bonus`);
+    socket.on('quiz:bonus', onBonus);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', resize);
@@ -478,6 +480,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       stopAmbient();
       socket.off('game:tick', onTick);
       socket.off('sky:cry', onCry);
+      socket.off('quiz:bonus', onBonus);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', resize);
