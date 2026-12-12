@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { io } from 'socket.io-client';
 import { generateMap } from './map.js';
+import { routeField, routeFrom } from '../client/src/route.js';
 
 // Map: same seed → same map, and the sizes the client relies on
 const a = generateMap(42), b = generateMap(42);
@@ -13,6 +14,14 @@ assert.equal(a.tiles[0].length, 60);
 assert.equal(a.pilgrims.length, 8);
 assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the stream
 assert.equal(a.markers.length, 6);
+
+// Directions: from the start of the trail, the route always leads to the top, on open and crowded hills alike
+for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 7, streamW: 4, ledgeGap: 5 }]]) {
+  const m = generateMap(seed, opts), route = routeFrom(m, routeField(m), m.spawn.x, m.spawn.y, 1e4);
+  const end = route.at(-1);
+  assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);
+  for (const p of route) assert.ok(![2, 5].includes(m.tiles[Math.floor(p.y)][Math.floor(p.x)]), 'route crosses water or rock');
+}
 
 const PORT = 3999;
 const server = spawn(process.execPath, ['index.js'], {

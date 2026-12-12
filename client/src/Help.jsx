@@ -49,7 +49,7 @@ export default function Help({ className = 'btn ghost', hotkey = false }) {
             <h3>Controls</h3>
             <dl className="help-keys">
               <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys</dt><dd>Walk</dd></div>
-              <div><dt><kbd>Space</kbd></dt><dd>Call out. Your group sees rings where you are, and strayed companions close by come to you.</dd></div>
+              <div><dt><kbd>Space</kbd></dt><dd>Call out. Your group sees rings where you are, strayed companions close by come to you, and for a few seconds the map shows where every strayed companion is.</dd></div>
               <div><dt><kbd>V</kbd></dt><dd>Switch between the view from above and first person. In first person, <kbd>A</kbd> and <kbd>D</kbd> turn you and <kbd>W</kbd> walks forward. Click or drag on the view to look around with the mouse (<kbd>Esc</kbd> lets the mouse go); on a phone, drag to look.</dd></div>
               <div><dt><kbd>H</kbd></dt><dd>Open or close this help during a climb</dd></div>
               <div><dt><kbd>M</kbd></dt><dd>Sound on or off</dd></div>
