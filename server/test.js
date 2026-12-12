@@ -33,7 +33,7 @@ for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 
 const PORT = 3999;
 const PROGRESS_FILE = path.join(os.tmpdir(), `hill-trek-progress-${process.pid}.json`);
 const server = spawn(process.execPath, ['index.js'], {
-  cwd: import.meta.dirname, env: { ...process.env, PORT, PILGRIM_SPEED: 40, PROGRESS_FILE }, stdio: ['ignore', 'pipe', 'inherit'],
+  cwd: import.meta.dirname, env: { ...process.env, PORT, PILGRIM_SPEED: 40, PROGRESS_FILE, ADMIN_PASSWORD: 'pass word' }, stdio: ['ignore', 'pipe', 'inherit'],
 });
 const timeout = setTimeout(() => { server.kill(); throw new Error('timed out'); }, 40000);
 
@@ -118,7 +118,7 @@ try {
   assert.deepEqual([wrong.correct, wrong.answer], [false, asked.options.indexOf(asked.a)]);
   // Someone who joins after the hill cannot answer its question
   const late = await connect();
-  assert.equal((await late.emitWithAck('room:join', { code, name: 'Late', uid: 'late' })).ok, true);
+  assert.equal((await late.emitWithAck('room:join', { code, name: '<i>Late', uid: 'late' })).ok, true);
   late.emit('quiz:answer', asked.options.indexOf(asked.a), () => assert.fail('a late joiner scored'));
   await new Promise((res) => setTimeout(res, 200));
   late.close();
@@ -131,8 +131,25 @@ try {
   sky.emit('game:start');
   assert.equal((await next).hill, 1);
 
-  // Progress is saved under each trekker's user ID
-  assert.deepEqual(JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')), { sky_1: 1, mate: 1 });
+  // Progress and points are saved under each trekker's user ID
+  const saved = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
+  assert.deepEqual([saved.sky_1.unlocked, saved.mate.unlocked, saved.late.unlocked], [1, 1, 0]);
+  // sky: right at both stones and between hills; mate: right at the second stone only; both share the bonus and the hill
+  assert.deepEqual([saved.sky_1.quizPoints, saved.sky_1.bonusPoints, saved.sky_1.rightAnswers], [150, 100, 3]);
+  assert.deepEqual([saved.mate.quizPoints, saved.mate.bonusPoints, saved.mate.answers], [50, 100, 2]);
+  const hillPoints = (x) => x.companionPoints + x.arrivalPoints + x.timePoints;
+  assert.equal(hillPoints(saved.sky_1), result.hillScore);
+  assert.equal(hillPoints(saved.mate), result.hillScore);
+
+  // The admin page: only with the password, names escaped
+  const admin = (auth) => fetch(`http://localhost:${PORT}/admin`, auth ? { headers: { Authorization: `Basic ${Buffer.from(auth).toString('base64')}` } } : {});
+  assert.equal((await admin()).status, 401);
+  assert.equal((await admin('admin:wrong')).status, 401);
+  const page = await admin('admin:pass word');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes('sky_1') && html.includes(String(hillPoints(saved.sky_1) + 250)), 'sky_1 and their total');
+  assert.ok(html.includes('&#60;i&#62;Late') && !html.includes('<i>Late'), 'player names are escaped');
 
   sky.close(); mate.close();
   console.log('ok', result);

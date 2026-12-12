@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generateMap } from './map.js';
 import { QUIZ } from './quiz.js';
+import { adminRoute } from './admin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -40,14 +41,19 @@ const BIRDS = ['KITE', 'HAWK', 'SWAN', 'DOVE', 'WREN', 'IBIS', 'TEAL', 'LARK', '
 const HERD_SPEED = 0.7, HERD_GAP = 2.2, HERD_SIZE = 4; // tiles/s, tiles between elephants
 const rooms = new Map();
 const leaderboard = []; // ponytail: top 10 in memory, resets on restart; use a hosted DB if it must persist
-// User ID → highest hill that trekker may start from, kept in a JSON file so it outlives a restart.
+// User ID → that trekker's record: the highest hill they may start from, and their points for the admin page.
+// Kept in a JSON file so it outlives a restart.
 // ponytail: one file, rewritten whole on change; on Railway mount a volume and point PROGRESS_FILE at it, or it resets on redeploy
 const PROGRESS_FILE = process.env.PROGRESS_FILE || path.join(__dirname, 'progress.json');
-const progress = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')); } catch { return {}; } })()));
-const saveProgress = () => fs.writeFile(PROGRESS_FILE, JSON.stringify(Object.fromEntries(progress)), (e) => e && console.error(e));
+const NEW_STATS = { name: '', kul: '', unlocked: 0, hillsPlayed: 0, hillsClimbed: 0, companionPoints: 0, arrivalPoints: 0, timePoints: 0,
+  answers: 0, rightAnswers: 0, quizPoints: 0, bonusPoints: 0, lastSeen: 0 };
+const stats = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')); } catch { return {}; } })())
+  .map(([uid, s]) => [uid, { ...NEW_STATS, ...(typeof s === 'number' ? { unlocked: s } : s) }])); // a number: the older file, hills only
+const stat = (uid) => stats.get(uid) ?? stats.set(uid, { ...NEW_STATS }).get(uid);
+const saveStats = () => { try { fs.writeFileSync(PROGRESS_FILE, JSON.stringify(Object.fromEntries(stats))); } catch (e) { console.error(e); } };
 const USER_ID = /^[a-z0-9._-]{3,24}$/;
 // A room may start from any hill one of its trekkers has reached
-const unlocked = (room) => Math.max(0, ...Object.values(room.players).map((p) => progress.get(p.uid) ?? 0));
+const unlocked = (room) => Math.max(0, ...Object.values(room.players).map((p) => stats.get(p.uid)?.unlocked ?? 0));
 const QUIZ_POINTS = 50; // for each right answer, from each trekker
 const GROUP_BONUS = 100; // once, when every trekker of two or more answers the same question right
 // Mark one trekker's answer to a question (q: { n, right: Set of user IDs, bonus }) and add any points to the Kul's score.
@@ -55,17 +61,22 @@ const GROUP_BONUS = 100; // once, when every trekker of two or more answers the 
 function answer(room, q, choice, uid, everyone) {
   const { a, options, note } = QUIZ[q.n];
   const correct = options[choice] === a;
+  const me = stat(uid);
+  me.answers++;
   if (correct) {
     q.right.add(uid);
+    me.rightAnswers++; me.quizPoints += QUIZ_POINTS;
     let points = QUIZ_POINTS;
     if (!q.bonus && everyone.length > 1 && everyone.every((u) => q.right.has(u))) {
       q.bonus = true; points += GROUP_BONUS;
+      for (const u of everyone) stat(u).bonusPoints += GROUP_BONUS;
       io.to(room.code).emit('quiz:bonus', { points: GROUP_BONUS });
     }
     room.score += points; room.quizScore += points;
     if (room.entry) { room.entry.score = room.score; leaderboard.sort((x, y) => y.score - x.score); io.emit('leaderboard', leaderboard); }
     io.to(room.code).emit('quiz:score', { score: room.score, quizScore: room.quizScore });
   }
+  saveStats();
   return { correct, answer: options.indexOf(a), note };
 }
 const uids = (room) => Object.values(room.players).map((p) => p.uid);
@@ -98,6 +109,8 @@ io.on('connection', (socket) => {
   const userId = (uid) => String(uid ?? '').trim().toLowerCase();
   function addPlayer(name, uid) {
     room.players[socket.id] = { id: socket.id, uid, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0 };
+    Object.assign(stat(uid), { name: room.players[socket.id].name, kul: room.kul, lastSeen: Date.now() });
+    saveStats();
     socket.join(room.code);
     io.to(room.code).emit('room:state', lobbyState(room));
   }
@@ -285,10 +298,14 @@ function endGame(room, arrived) {
   const timeBonus = arrived ? Math.ceil(g.timeLeft) * 2 : 0;
   const hillScore = g.feathers * 100 + (arrived ? 200 : 0) + (allHome ? 300 : 0) + timeBonus;
   const hill = room.hill, last = hill === HILLS.length - 1;
-  if (arrived) {
-    for (const p of Object.values(room.players)) progress.set(p.uid, Math.max(progress.get(p.uid) ?? 0, Math.min(hill + 1, HILLS.length - 1)));
-    saveProgress();
+  // Every trekker on the hill gets the group's points for it, and climbing it unlocks the next
+  for (const p of Object.values(room.players)) {
+    const s = stat(p.uid);
+    s.hillsPlayed++; s.lastSeen = Date.now();
+    s.companionPoints += g.feathers * 100; s.arrivalPoints += (arrived ? 200 : 0) + (allHome ? 300 : 0); s.timePoints += timeBonus;
+    if (arrived) { s.hillsClimbed++; s.unlocked = Math.max(s.unlocked, Math.min(hill + 1, HILLS.length - 1)); }
   }
+  saveStats();
   room.quiz = last ? null : { n: nextQuestion(room), answered: new Set(), right: new Set(), climbers: new Set(uids(room)) };
   room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length; room.climbed += arrived ? 1 : 0;
   // One leaderboard row per journey, updated after every hill
@@ -310,6 +327,7 @@ function endGame(room, arrived) {
 
 // Serve the built React app
 const clientDist = path.join(__dirname, '../client/dist');
+app.get('/admin', adminRoute(stats, rooms, HILLS.length));
 app.use(express.static(clientDist));
 app.get(/.*/, (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 
