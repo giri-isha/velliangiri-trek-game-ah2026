@@ -9,6 +9,7 @@ import {
 import End from './End';
 import Help from './Help';
 import { BLOCKED } from './route';
+import Quiz from './Quiz';
 
 // Tuning
 const SPEED = 4; // tiles per second
@@ -48,6 +49,11 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   const [pov, setPov] = useState(false);
   const povRef = useRef(false);
   povRef.current = pov;
+  const [bigMap, setBigMap] = useState(false); // clicked open: the whole hill, large
+  const bigMapRef = useRef(false);
+  bigMapRef.current = bigMap;
+  const [spotQ, setSpotQ] = useState(null); // the question stone you are standing at: { id, q, options }
+  const spotsDone = useRef(new Set()); // question stones you have answered on this hill
   // Touch: a thumb stick, read by the game loop without re-rendering
   const stickRef = useRef({ x: 0, y: 0 });
   const knobRef = useRef(null);
@@ -69,6 +75,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   }, [result]);
 
   useEffect(() => {
+    spotsDone.current = new Set(); setSpotQ(null); // a new hill, new stones
     const canvas = canvasRef.current;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -115,6 +122,16 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       s.position.set(m.x + 0.5, 0.4, m.y + 0.5); s.castShadow = true; scene.add(s);
     }
 
+    // Question stones: a small rock with a blue light hovering over it, until you have answered its question
+    const spots = map.quizSpots.map((q) => {
+      const g = new THREE.Group(), orb = glow('#9fe8ff', 1.5);
+      const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 0), new THREE.MeshStandardMaterial({ color: '#7d86a8', flatShading: true }));
+      stone.position.y = 0.3; stone.castShadow = true; orb.position.y = 1.2;
+      g.add(stone, orb); g.position.set(q.x, 0, q.y); scene.add(g);
+      return { g, orb };
+    });
+    let atSpot = -1; // the stone you are standing at, so its question opens once each time you walk up
+
     // Me, my lantern, and everyone else (created as the server first mentions them)
     const meModel = makePerson(MY_LOOK); scene.add(meModel);
     const lantern = new THREE.PointLight('#ffb46a', 30, 12, 1.2);
@@ -138,7 +155,8 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     const terrain = document.createElement('canvas'); terrain.width = map.w; terrain.height = map.h;
     const tg = terrain.getContext('2d');
     map.tiles.forEach((row, y) => row.forEach((t, x) => { tg.fillStyle = MAP_COLORS[t]; tg.fillRect(x, y, 1, 1); }));
-    const mm = mapRef.current, mg = mm.getContext('2d'), C = 200, S = C / MAP_R, u = 2.6; // C: centre and radius in canvas pixels; u: marker size unit
+    const mm = mapRef.current, mg = mm.getContext('2d'), C = 200, S = C / MAP_R, BIG = 800, SB = BIG / map.w; // C: centre and radius in canvas pixels; BIG: width of the whole-hill map
+    let u = 2.6, mapBig = false; // u: marker size unit
     mm.width = mm.height = C * 2;
     mg.imageSmoothingEnabled = false;
 
@@ -352,6 +370,15 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         streaks.material.opacity = gust * 0.55;
       }
 
+      // Question stones: bob the lights, hide the answered, and open a question when you walk up to one
+      spots.forEach(({ g, orb }, i) => { g.visible = !spotsDone.current.has(i); orb.position.y = 1.2 + Math.sin(t * 2 + i) * 0.12; });
+      const stoneNear = over ? -1 : map.quizSpots.findIndex((q, i) => !spotsDone.current.has(i) && Math.hypot(q.x - me.x, q.y - me.y) < 1.6);
+      if (stoneNear !== atSpot) {
+        atSpot = stoneNear;
+        const id = stoneNear;
+        if (id >= 0) { socket.emit('player:move', { x: me.x, y: me.y }); socket.emit('spot:open', id, (r) => r.ok && setSpotQ({ id, ...r })); }
+      }
+
       // A call: a ring of light spreading from whoever called
       ring.visible = !!cry && now - cry.at < 2200;
       if (ring.visible) {
@@ -361,19 +388,30 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
       // Round map, centred on you (and turning with you in first person). The top, and strayed companions
       // just heard answering a call, stay pinned to the rim when out of range, pointing the way to them.
-      const rot = first ? -yaw : 0, cos = Math.cos(rot), sin = Math.sin(rot), rim = C - 13 * u;
-      const at = (x, y) => {
+      // Opened large, it shows the whole hill instead, north up
+      const big = bigMapRef.current;
+      if (big !== mapBig) {
+        mapBig = big; u = big ? 1.6 : 2.6;
+        mm.width = big ? BIG : C * 2; mm.height = big ? Math.round(BIG * map.h / map.w) : C * 2;
+        mg.imageSmoothingEnabled = false; // resizing a canvas resets this
+      }
+      const rot = first && !big ? -yaw : 0, cos = Math.cos(rot), sin = Math.sin(rot), rim = C - 13 * u;
+      const at = big ? (x, y) => ({ x: x * SB, y: y * SB, off: false }) : (x, y) => {
         const dx = (x - me.x) * S, dy = (y - me.y) * S, rx = dx * cos - dy * sin, ry = dx * sin + dy * cos, d = Math.hypot(rx, ry);
         return d > rim ? { x: C + rx * rim / d, y: C + ry * rim / d, off: true } : { x: C + rx, y: C + ry, off: false };
       };
       const dot = (p, r, color) => { mg.fillStyle = color; mg.beginPath(); mg.arc(p.x, p.y, r * u, 0, 7); mg.fill(); };
       const pulse = 0.5 + Math.sin(t * 4) * 0.5;
-      mg.fillStyle = '#0c1810'; mg.fillRect(0, 0, C * 2, C * 2); // forest beyond the hill
-      mg.save(); mg.translate(C, C); mg.rotate(rot); mg.translate(-me.x * S, -me.y * S);
-      mg.drawImage(terrain, 0, 0, map.w * S, map.h * S);
-      mg.restore();
+      mg.fillStyle = '#0c1810'; mg.fillRect(0, 0, mm.width, mm.height); // forest beyond the hill
+      if (big) mg.drawImage(terrain, 0, 0, mm.width, mm.height);
+      else {
+        mg.save(); mg.translate(C, C); mg.rotate(rot); mg.translate(-me.x * S, -me.y * S);
+        mg.drawImage(terrain, 0, 0, map.w * S, map.h * S);
+        mg.restore();
+      }
       // Lamps: the ways through the ledges
       for (const l of map.lamps) { const p = at(l.x, l.y); if (!p.off) { dot(p, 5, 'rgba(255, 174, 90, 0.3)'); dot(p, 2.6, '#ffae5a'); } }
+      map.quizSpots.forEach((q, i) => { const p = at(q.x, q.y); if (!p.off && !spotsDone.current.has(i)) { dot(p, 5.5, 'rgba(159, 232, 255, 0.3)'); dot(p, 3, '#9fe8ff'); } });
       for (const e of s.elephants) { const p = at(e.x, e.y); if (!p.off && e.y < map.h) dot(p, 3.4, '#c9c9d2'); }
       for (const m of mates) { const p = at(m.x, m.y); if (!p.off) { dot(p, 4, '#050814'); dot(p, 3, '#9fc3ff'); } }
       // Companions: those walking with the group, and the strayed, who are the task
@@ -392,13 +430,14 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       mg.fillStyle = '#ffe7a0'; mg.strokeStyle = '#050814'; mg.lineWidth = u; mg.beginPath();
       for (let k = 0; k < 10; k++) { const r = (k % 2 ? 2.8 : 7) * u, a = k * Math.PI / 5; mg.lineTo(g.x + Math.sin(a) * r, g.y - Math.cos(a) * r); }
       mg.closePath(); mg.fill(); mg.stroke();
-      // You, in the middle, facing the way you are going
-      mg.save(); mg.translate(C, C); mg.rotate(yaw + rot); mg.fillStyle = '#fff'; mg.strokeStyle = '#050814'; mg.lineWidth = 1.5 * u;
+      // You, facing the way you are going (in the middle of the round map)
+      const mp = big ? at(me.x, me.y) : { x: C, y: C };
+      mg.save(); mg.translate(mp.x, mp.y); mg.rotate(yaw + rot); mg.fillStyle = '#fff'; mg.strokeStyle = '#050814'; mg.lineWidth = 1.5 * u;
       mg.beginPath(); mg.moveTo(0, -8 * u); mg.lineTo(5.5 * u, 6 * u); mg.lineTo(0, 3 * u); mg.lineTo(-5.5 * u, 6 * u); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
       // North marker on the rim, so a turning map still makes sense
       const n = at(me.x, me.y - 1e3);
       mg.fillStyle = '#c4d2ff'; mg.font = `600 ${11 * u}px Mukta, sans-serif`; mg.textAlign = 'center'; mg.textBaseline = 'middle';
-      if (first) mg.fillText('N', n.x, n.y);
+      if (first && !big) mg.fillText('N', n.x, n.y);
 
       // Camera: over the shoulder of the group, or through your own eyes
       if (first) {
@@ -454,12 +493,16 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" />
-      <div className="minimap">
-        <canvas ref={mapRef} role="img" aria-label="Map around you, with the direction of the top, lamps and strayed companions" />
+      <div className={`minimap ${bigMap ? 'big' : ''}`}>
+        <button type="button" className="map-btn" title={bigMap ? 'Click to close the map' : 'Click to see the whole hill'}
+          onClick={(e) => { setBigMap(!bigMap); e.currentTarget.blur(); }}>
+          <canvas ref={mapRef} role="img" aria-label={bigMap ? 'Map of the whole hill' : 'Map around you, with the direction of the top, lamps and strayed companions'} />
+        </button>
         <ul className="map-key">
           <li><i className="k-top" />Top</li>
           <li><i className="k-lost" />Strayed</li>
           <li><i className="k-lamp" />Lamp</li>
+          <li><i className="k-quiz" />Question</li>
         </ul>
       </div>
       <header className="hud">
@@ -501,6 +544,11 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         <kbd>V</kbd> change view <kbd>Space</kbd> call out <kbd>H</kbd> help <kbd>M</kbd> sound
       </p>
 
+      {spotQ && !result && (
+        <Quiz key={spotQ.id} quiz={spotQ} className="spot-quiz" tag="A question stone, 50 points if you are right"
+          onAnswer={(choice, done) => socket.emit('spot:answer', { id: spotQ.id, choice }, (r) => { spotsDone.current.add(spotQ.id); done(r); })}
+          onClose={() => setSpotQ(null)} />
+      )}
       {result?.last && result.arrived && (
         <div className="summit-moment" role="status">
           <h2>Thenkailayam</h2>

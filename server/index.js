@@ -2,8 +2,10 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generateMap } from './map.js';
+import { QUIZ } from './quiz.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -38,13 +40,34 @@ const BIRDS = ['KITE', 'HAWK', 'SWAN', 'DOVE', 'WREN', 'IBIS', 'TEAL', 'LARK', '
 const HERD_SPEED = 0.7, HERD_GAP = 2.2, HERD_SIZE = 4; // tiles/s, tiles between elephants
 const rooms = new Map();
 const leaderboard = []; // ponytail: top 10 in memory, resets on restart; use a hosted DB if it must persist
+// User ID → highest hill that trekker may start from, kept in a JSON file so it outlives a restart.
+// ponytail: one file, rewritten whole on change; on Railway mount a volume and point PROGRESS_FILE at it, or it resets on redeploy
+const PROGRESS_FILE = process.env.PROGRESS_FILE || path.join(__dirname, 'progress.json');
+const progress = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')); } catch { return {}; } })()));
+const saveProgress = () => fs.writeFile(PROGRESS_FILE, JSON.stringify(Object.fromEntries(progress)), (e) => e && console.error(e));
+const USER_ID = /^[a-z0-9._-]{3,24}$/;
+// A room may start from any hill one of its trekkers has reached
+const unlocked = (room) => Math.max(0, ...Object.values(room.players).map((p) => progress.get(p.uid) ?? 0));
+const QUIZ_POINTS = 50; // for each right answer, from each trekker
+// Mark one trekker's answer to question n, and add the points to the Kul's score if it is right
+function answer(room, n, choice) {
+  const { a, options, note } = QUIZ[n];
+  const correct = options[choice] === a;
+  if (correct) {
+    room.score += QUIZ_POINTS; room.quizScore += QUIZ_POINTS;
+    if (room.entry) { room.entry.score = room.score; leaderboard.sort((x, y) => y.score - x.score); io.emit('leaderboard', leaderboard); }
+    io.to(room.code).emit('quiz:score', { score: room.score, quizScore: room.quizScore });
+  }
+  return { correct, answer: options.indexOf(a), note };
+}
+const nextQuestion = (room) => room.quizOrder[room.quizN++ % QUIZ.length];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const walkable = (map, x, y) => {
   const tx = Math.floor(x), ty = Math.floor(y);
   return tx >= 0 && ty >= 0 && tx < map.w && ty < map.h && !BLOCKED.has(map.tiles[ty][tx]);
 };
 // start: the hill this journey began on; climbed: how many hills of it the group has topped
-const newRun = (room, hill = 0) => Object.assign(room, { hill, start: hill, climbed: 0, score: 0, saved: 0, met: 0, entry: null });
+const newRun = (room, hill = 0) => Object.assign(room, { hill, start: hill, climbed: 0, score: 0, quizScore: 0, saved: 0, met: 0, entry: null });
 
 function makeCode() {
   let code;
@@ -55,7 +78,7 @@ function makeCode() {
 
 function lobbyState(room) {
   return {
-    code: room.code, kul: room.kul, hill: room.hill, hills: HILLS.map((h) => h.name), hostId: room.hostId, phase: room.phase,
+    code: room.code, kul: room.kul, hill: room.hill, hills: HILLS.map((h) => h.name), unlocked: unlocked(room), hostId: room.hostId, phase: room.phase,
     players: Object.values(room.players).map(({ id, name }) => ({ id, name })),
   };
 }
@@ -63,37 +86,44 @@ function lobbyState(room) {
 io.on('connection', (socket) => {
   let room = null;
 
-  function addPlayer(name) {
-    room.players[socket.id] = { id: socket.id, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0 };
+  const userId = (uid) => String(uid ?? '').trim().toLowerCase();
+  function addPlayer(name, uid) {
+    room.players[socket.id] = { id: socket.id, uid, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0 };
     socket.join(room.code);
     io.to(room.code).emit('room:state', lobbyState(room));
   }
 
   socket.on('leaderboard:get', (ack) => { if (typeof ack === 'function') ack(leaderboard); });
 
-  socket.on('room:create', ({ name, kul } = {}, ack) => {
+  socket.on('room:create', ({ name, kul, uid } = {}, ack) => {
     if (room) return;
-    room = { code: makeCode(), kul: String(kul || name || 'Kul').trim().slice(0, 20) || 'Kul', hostId: socket.id, phase: 'lobby', players: {}, game: null, timer: null };
+    uid = userId(uid);
+    if (!USER_ID.test(uid)) return ack?.({ ok: false, error: 'Choose a user ID: 3 to 24 letters, numbers, dots, dashes or underscores' });
+    room = { code: makeCode(), kul: String(kul || name || 'Kul').trim().slice(0, 20) || 'Kul', hostId: socket.id, phase: 'lobby', players: {}, game: null, timer: null,
+      quiz: null, quizOrder: QUIZ.map((_, i) => i).sort(() => Math.random() - 0.5), quizN: 0 };
     newRun(room);
     rooms.set(room.code, room);
-    addPlayer(name);
+    addPlayer(name, uid);
     ack?.({ ok: true, code: room.code });
   });
 
-  socket.on('room:join', ({ code, name } = {}, ack) => {
+  socket.on('room:join', ({ code, name, uid } = {}, ack) => {
     if (room) return;
+    uid = userId(uid);
+    if (!USER_ID.test(uid)) return ack?.({ ok: false, error: 'Choose a user ID: 3 to 24 letters, numbers, dots, dashes or underscores' });
     const r = rooms.get(String(code || '').trim().toUpperCase());
     if (!r) return ack?.({ ok: false, error: 'Room not found' });
     if (r.phase !== 'lobby') return ack?.({ ok: false, error: 'Round in progress, try again soon' });
     if (Object.keys(r.players).length >= 4) return ack?.({ ok: false, error: 'Room is full' });
+    if (Object.values(r.players).some((p) => p.uid === uid)) return ack?.({ ok: false, error: 'That user ID is already in this room' });
     room = r;
-    addPlayer(name);
+    addPlayer(name, uid);
     ack?.({ ok: true, code: r.code });
   });
 
-  // The host may start the journey from any hill; that begins a fresh run
+  // The host may start the journey from any hill the Kul has reached; that begins a fresh run
   socket.on('hill:pick', (n) => {
-    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !Number.isInteger(n) || !HILLS[n]) return;
+    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !Number.isInteger(n) || !HILLS[n] || n > unlocked(room)) return;
     newRun(room, n);
     io.to(room.code).emit('room:state', lobbyState(room));
   });
@@ -102,6 +132,30 @@ io.on('connection', (socket) => {
     if (!room || socket.id !== room.hostId || room.phase !== 'lobby') return;
     startGame(room);
     ack?.({ ok: true });
+  });
+
+  // A question between hills: each trekker answers once, and each right answer adds to the Kul's score
+  socket.on('quiz:answer', (choice, ack) => {
+    const quiz = room?.quiz;
+    if (!quiz || typeof ack !== 'function' || !Number.isInteger(choice) || quiz.answered.has(socket.id)) return;
+    quiz.answered.add(socket.id);
+    ack(answer(room, quiz.n, choice));
+  });
+
+  // Question stones on the hill: walk up to one to see its question, then answer it once
+  const spotFor = (id) => room?.phase === 'playing' && room.game.spots[id];
+  socket.on('spot:open', (id, ack) => {
+    const spot = spotFor(id), p = room?.players[socket.id];
+    if (typeof ack !== 'function') return;
+    if (!spot || !p || spot.done.has(socket.id) || dist(p, spot) > 2.5) return ack({ ok: false });
+    spot.open.add(socket.id);
+    ack({ ok: true, q: QUIZ[spot.n].q, options: QUIZ[spot.n].options });
+  });
+  socket.on('spot:answer', ({ id, choice } = {}, ack) => {
+    const spot = spotFor(id);
+    if (!spot || typeof ack !== 'function' || !Number.isInteger(choice) || !spot.open.has(socket.id) || spot.done.has(socket.id)) return;
+    spot.done.add(socket.id);
+    ack(answer(room, spot.n, choice));
   });
 
   socket.on('player:move', ({ x, y } = {}) => {
@@ -143,7 +197,9 @@ function startGame(room) {
   const seconds = SECONDS_OVERRIDE || ch.seconds;
   const { pilgrims, ...map } = generateMap(Date.now(), ch);
   room.phase = 'playing';
-  room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0, herd: [], nextHerdAt: ch.herdEvery };
+  room.quiz = null;
+  room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0, herd: [], nextHerdAt: ch.herdEvery,
+    spots: map.quizSpots.map((s) => ({ ...s, n: nextQuestion(room), open: new Set(), done: new Set() })) };
   for (const p of Object.values(room.players)) { p.x = map.spawn.x; p.y = map.spawn.y; }
   io.to(room.code).emit('room:state', lobbyState(room));
   io.to(room.code).emit('game:start', { map, hill: room.hill, chapter: ch.name, intro: ch.intro, wind: ch.wind || 0, total: pilgrims.length, seconds });
@@ -219,6 +275,11 @@ function endGame(room, arrived) {
   const timeBonus = arrived ? Math.ceil(g.timeLeft) * 2 : 0;
   const hillScore = g.feathers * 100 + (arrived ? 200 : 0) + (allHome ? 300 : 0) + timeBonus;
   const hill = room.hill, last = hill === HILLS.length - 1;
+  if (arrived) {
+    for (const p of Object.values(room.players)) progress.set(p.uid, Math.max(progress.get(p.uid) ?? 0, Math.min(hill + 1, HILLS.length - 1)));
+    saveProgress();
+  }
+  room.quiz = last ? null : { n: nextQuestion(room), answered: new Set() };
   room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length; room.climbed += arrived ? 1 : 0;
   // One leaderboard row per journey, updated after every hill
   const entry = (room.entry ??= {});
@@ -229,9 +290,11 @@ function endGame(room, arrived) {
   io.emit('leaderboard', leaderboard);
   io.to(room.code).emit('game:over', {
     feathers: g.feathers, total: g.pilgrims.length, arrived, allHome, timeBonus, hillScore, hill, chapter: g.ch.name, last,
-    score: room.score, saved: room.saved, met: room.met, start: room.start, climbed: room.climbed,
+    score: room.score, quizScore: room.quizScore, saved: room.saved, met: room.met, start: room.start, climbed: room.climbed,
+    quiz: room.quiz && { q: QUIZ[room.quiz.n].q, options: QUIZ[room.quiz.n].options },
   });
-  if (last) newRun(room); else room.hill++;
+  // Climbed: on to the next hill (or, from the summit, a fresh journey). Caught by night: the same hill again.
+  if (arrived && last) newRun(room); else if (arrived) room.hill++;
   io.to(room.code).emit('room:state', lobbyState(room));
 }
 

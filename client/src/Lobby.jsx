@@ -5,12 +5,15 @@ import Leaderboard from './Leaderboard';
 import Help from './Help';
 
 export default function Lobby({ lobby, board, onStory }) {
-  const [name, setName] = useState('');
+  // Remembered in this browser, so a returning trekker finds their ID filled in
+  const [name, setName] = useState(() => localStorage.getItem('name') || '');
+  const [uid, setUid] = useState(() => localStorage.getItem('uid') || '');
   const [kul, setKul] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const onAck = (res) => setError(res?.ok ? '' : res?.error || '');
+  const send = (event, data) => { localStorage.setItem('name', name); localStorage.setItem('uid', uid); socket.emit(event, { ...data, name, uid }, onAck); };
 
   if (!lobby) {
     return (
@@ -34,18 +37,25 @@ export default function Lobby({ lobby, board, onStory }) {
           </section>
 
           <section className="panel join-panel" aria-label="Play">
-            <label>Your name
-              <input value={name} maxLength={16} placeholder="e.g. Meera" onChange={(e) => setName(e.target.value)} />
-            </label>
             <div className="split">
-              <form onSubmit={(e) => { e.preventDefault(); socket.emit('room:create', { name, kul }, onAck); }}>
+              <label>Your name
+                <input value={name} maxLength={16} placeholder="e.g. Meera" onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label>Your user ID
+                <input value={uid} maxLength={24} placeholder="e.g. meera_k" autoComplete="username" aria-describedby="uid-hint"
+                  onChange={(e) => setUid(e.target.value.trim().toLowerCase())} />
+              </label>
+            </div>
+            <p id="uid-hint" className="muted uid-hint">Your progress is saved under your user ID. Use the same one next time to carry on from the hills you have climbed.</p>
+            <div className="split">
+              <form onSubmit={(e) => { e.preventDefault(); send('room:create', { kul }); }}>
                 <h2>Start a room</h2>
                 <label>Kul name
                   <input value={kul} maxLength={20} placeholder="For the leaderboard" onChange={(e) => setKul(e.target.value)} />
                 </label>
                 <button className="btn primary">Create room</button>
               </form>
-              <form onSubmit={(e) => { e.preventDefault(); socket.emit('room:join', { code, name }, onAck); }}>
+              <form onSubmit={(e) => { e.preventDefault(); send('room:join', { code }); }}>
                 <h2>Join your Kul</h2>
                 <label>Room code
                   <input value={code} placeholder="KITE42" className="code-input"
@@ -95,10 +105,10 @@ export default function Lobby({ lobby, board, onStory }) {
         <fieldset className="chapters" disabled={!isHost}>
           <legend>{isHost ? 'Begin the climb from' : 'The climb begins from'}</legend>
           {lobby.hills.map((name, n) => (
-            <label key={n} className={lobby.hill === n ? 'on' : ''}>
-              <input type="radio" name="hill" checked={lobby.hill === n} onChange={() => socket.emit('hill:pick', n)} />
+            <label key={n} className={lobby.hill === n ? 'on' : n > lobby.unlocked ? 'locked' : ''}>
+              <input type="radio" name="hill" checked={lobby.hill === n} disabled={n > lobby.unlocked} onChange={() => socket.emit('hill:pick', n)} />
               <strong>{name}</strong>
-              <span>Hill {n + 1} of {lobby.hills.length}</span>
+              <span>{n > lobby.unlocked ? `Locked: climb hill ${n} first` : `Hill ${n + 1} of ${lobby.hills.length}`}</span>
             </label>
           ))}
         </fieldset>

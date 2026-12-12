@@ -17,7 +17,7 @@ export function generateMap(seed = Date.now(), opts) {
 
 function build(seed, {
   w: W = 60, h: H = 40, pilgrims: PILGRIMS = 8, rocks = 0.03, thickets = 0.07,
-  streamW = 2, ledgeGap = 6, pools = 0, domes = 0, slick = 0, groves: GROVES = 1,
+  streamW = 2, ledgeGap = 6, pools = 0, domes = 0, slick = 0, groves: GROVES = 1, quizSpots: SPOTS = 3,
 } = {}) {
   const rand = mulberry32(seed);
   const grid = (v) => Array.from({ length: H }, () => Array(W).fill(v));
@@ -114,5 +114,14 @@ function build(seed, {
       pilgrims.push({ id: pilgrims.length, x: x + 0.5, y: y + 0.5, state: 'lost', followId: null, look: Math.floor(rand() * 4) });
   }
 
-  return { seed, w: W, h: H, tiles, canopy, markers, lamps, goal, spawn, pilgrims };
+  // Question stones, spread out over the slope: walk up to one to answer a question
+  const quizSpots = [];
+  for (let tries = 0; quizSpots.length < SPOTS; tries++) {
+    if (tries > 5000) return null;
+    const x = Math.floor(rand() * W) + 0.5, y = 3 + Math.floor(rand() * (H - 15)) + 0.5;
+    if (tiles[Math.floor(y)][Math.floor(x)] === TILE.GRASS && reach[Math.floor(y)][Math.floor(x)]
+      && [...quizSpots, spawn, goal].every((s) => Math.hypot(s.x - x, s.y - y) > W / 6)) quizSpots.push({ x, y });
+  }
+
+  return { seed, w: W, h: H, tiles, canopy, markers, lamps, goal, spawn, pilgrims, quizSpots };
 }

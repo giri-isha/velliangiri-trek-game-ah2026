@@ -1,5 +1,5 @@
 // Directions to the top: how many steps every tile is from the goal, then downhill from wherever you stand.
-// Shared by the client (trail and map) and the server test.
+// The server test uses it to prove every hill can be climbed; the client takes BLOCKED.
 export const BLOCKED = new Set([2, 5]); // water, rock
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 

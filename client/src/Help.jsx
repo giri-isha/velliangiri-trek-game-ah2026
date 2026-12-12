@@ -3,6 +3,7 @@ const LEGEND = [
   ['The light at the top', 'Every hill ends at one tall lamp with a column of light above it, visible from anywhere. The hill is climbed when every player stands beside it.'],
   ['Lamps in the ledges', 'Rock ledges cross the slope. A lamp marks each gap you can walk through, one on each side of the stream.'],
   ['Strayed companions', 'Their lantern pulses orange through the dark when you are near. Walk up to them, or call out when close, and they follow in a line behind you.'],
+  ['Question stones', 'A small rock with a blue light over it, three on every hill and marked on the map. Walk up to one to answer a question about Isha. The clock keeps running while you think.'],
   ['Elephants', 'They cross the hill in single file and harm no one. You cannot pass until they have gone.'],
   ['Carved stones', 'They stand beside the stepping stones, the only places to cross the stream.'],
   ['Rings of light', 'A teammate has called out from that spot.'],
@@ -88,8 +89,10 @@ export default function Help({ className = 'btn ghost', hotkey = false }) {
               <div><dt>The group arrives</dt><dd>200</dd></div>
               <div><dt>No companion left behind</dt><dd>300</dd></div>
               <div><dt>Each second to spare</dt><dd>2</dd></div>
+              <div><dt>Each right answer, at a question stone or between hills, from each trekker</dt><dd>50</dd></div>
             </dl>
-            <p>Scores add up across the seven hills. Your Kul's total goes on the leaderboard.</p>
+            <p>Scores add up across the seven hills. Your Kul's total goes on the leaderboard.
+              Each hill unlocks once you have climbed the one below it, and your progress is saved under your user ID. If night catches you, try the same hill again.</p>
           </section>
           <section>
             <h3>The seven hills and their obstacles</h3>

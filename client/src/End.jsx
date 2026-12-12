@@ -1,6 +1,7 @@
 import { socket } from './socket';
 import Scene, { Feather } from './Scene';
 import Leaderboard from './Leaderboard';
+import Quiz from './Quiz';
 
 // Wings crest: one feather per pilgrim, lit when that pilgrim came home
 function Crest({ feathers, total }) {
@@ -26,7 +27,7 @@ const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'sevent
 
 // Shown after every hill; after the seventh it becomes the ending
 export default function End({ result, board, kul, isHost, onExit }) {
-  const { arrived, allHome, feathers, total, score, hillScore, timeBonus, hill, last, saved, met, start, climbed } = result;
+  const { arrived, allHome, feathers, total, score, quizScore, hillScore, timeBonus, hill, last, saved, met, start, climbed, quiz } = result;
   const sunrise = last && arrived;
   const walked = hill - start + 1; // hills attempted this journey
   const journey = climbed === 7 ? 'Seven hills' : `${climbed} of ${walked} ${walked === 1 ? 'hill' : 'hills'} climbed`;
@@ -44,18 +45,21 @@ export default function End({ result, board, kul, isHost, onExit }) {
               : arrived ? 'You reached the top, though some companions are still out on the slope.'
               : 'You rest where you are, and go on at first light.'}
           </p>
+          {quiz && <Quiz quiz={quiz} tag="A question on the way, 50 points if you are right" onAnswer={(i, done) => socket.emit('quiz:answer', i, done)} />}
           <div className="panel tally">
             <dl>
               <div><dt>{feathers} of {total} companions brought to the top</dt><dd>{feathers * 100}</dd></div>
               {arrived && <div><dt>The group arrived together</dt><dd>200</dd></div>}
               {allHome && <div><dt>No one left behind</dt><dd>300</dd></div>}
               {arrived && <div><dt>Time to spare</dt><dd>{timeBonus}</dd></div>}
-              {score > hillScore && <div><dt>Hills below</dt><dd>{score - hillScore}</dd></div>}
+              {quizScore > 0 && <div><dt>Quiz answers</dt><dd>{quizScore}</dd></div>}
+              {score - hillScore - quizScore > 0 && <div><dt>Hills below</dt><dd>{score - hillScore - quizScore}</dd></div>}
               <div className="total"><dt>{kul}</dt><dd>{score}</dd></div>
             </dl>
             <Leaderboard rows={board} />
-            {last ? <button className="btn primary" onClick={onExit}>Back to the room</button>
-              : isHost ? <button className="btn primary" onClick={() => socket.emit('game:start')}>Climb the {ORDINAL[hill + 1]} hill</button>
+            {last && arrived ? <button className="btn primary" onClick={onExit}>Back to the room</button>
+              : isHost ? <button className="btn primary" onClick={() => socket.emit('game:start')}>
+                {arrived ? `Climb the ${ORDINAL[hill + 1]} hill` : `Try the ${ORDINAL[hill]} hill again`}</button>
               : <p className="muted" role="status">Waiting for the host to lead on.</p>}
           </div>
         </div>

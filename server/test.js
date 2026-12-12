@@ -2,8 +2,12 @@
 // Run: npm test --prefix server
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { io } from 'socket.io-client';
 import { generateMap } from './map.js';
+import { QUIZ } from './quiz.js';
 import { routeField, routeFrom } from '../client/src/route.js';
 
 // Map: same seed → same map, and the sizes the client relies on
@@ -21,11 +25,15 @@ for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 
   const end = route.at(-1);
   assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);
   for (const p of route) assert.ok(![2, 5].includes(m.tiles[Math.floor(p.y)][Math.floor(p.x)]), 'route crosses water or rock');
+  const field = routeField(m); // and every question stone can be walked to
+  assert.equal(m.quizSpots.length, 3);
+  for (const q of m.quizSpots) assert.ok(Number.isFinite(field[Math.floor(q.y) * m.w + Math.floor(q.x)]), 'question stone out of reach');
 }
 
 const PORT = 3999;
+const PROGRESS_FILE = path.join(os.tmpdir(), `hill-trek-progress-${process.pid}.json`);
 const server = spawn(process.execPath, ['index.js'], {
-  cwd: import.meta.dirname, env: { ...process.env, PORT, PILGRIM_SPEED: 40 }, stdio: ['ignore', 'pipe', 'inherit'],
+  cwd: import.meta.dirname, env: { ...process.env, PORT, PILGRIM_SPEED: 40, PROGRESS_FILE }, stdio: ['ignore', 'pipe', 'inherit'],
 });
 const timeout = setTimeout(() => { server.kill(); throw new Error('timed out'); }, 40000);
 
@@ -38,16 +46,29 @@ try {
   const once = (s, ev) => new Promise((res) => s.once(ev, res));
   const [sky, mate] = await Promise.all([connect(), connect()]);
 
-  const { code } = await sky.emitWithAck('room:create', { name: 'Sky', kul: 'Garuda' });
+  assert.equal((await sky.emitWithAck('room:create', { name: 'Sky', kul: 'Garuda' })).ok, false); // a user ID is needed
+  const { code } = await sky.emitWithAck('room:create', { name: 'Sky', kul: 'Garuda', uid: ' Sky_1 ' });
   assert.match(code, /^[A-Z]{4}\d\d$/);
-  assert.equal((await mate.emitWithAck('room:join', { code: 'NOPE00', name: 'x' })).ok, false);
-  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate' })).ok, true);
+  assert.equal((await mate.emitWithAck('room:join', { code: 'NOPE00', name: 'x', uid: 'mate' })).ok, false);
+  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'sky_1' })).ok, false); // already in the room
+  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, true);
   sky.emit('hill:pick', 99); // ignored
+  sky.emit('hill:pick', 3); // locked until the Kul climbs hill 3
+  let lobby; mate.on('room:state', (s) => { lobby = s; });
 
   const started = once(mate, 'game:start');
   assert.equal((await sky.emitWithAck('game:start')).ok, true);
   const { map, total, hill } = await started;
   assert.deepEqual([hill, total, map.w], [0, 2, 66]);
+
+  // A question stone opens only when you stand at it, and each trekker answers it once
+  const stone = map.quizSpots[0];
+  assert.equal((await sky.emitWithAck('spot:open', 0)).ok, false); // still at the foot of the hill
+  sky.emit('player:move', stone);
+  const shown = await sky.emitWithAck('spot:open', 0);
+  const q = QUIZ.find((x) => x.q === shown.q);
+  assert.equal((await sky.emitWithAck('spot:answer', { id: 0, choice: q.options.indexOf(q.a) })).correct, true);
+  assert.equal((await sky.emitWithAck('spot:open', 0)).ok, false); // answered
 
   // Steps-to-the-top for every walkable tile; one trekker leads each companion along it
   const steps = map.tiles.map((r) => r.map(() => Infinity));
@@ -74,17 +95,33 @@ try {
   assert.equal(result.climbed, 1); // the end screen lights one flame per hill topped this journey
   assert.equal(result.start, 0);
   assert.ok(result.score >= 600);
+  assert.equal(lobby.unlocked, 1); // climbing hill 1 unlocks hill 2
+
+  // The question between hills: a right answer from one trekker adds 50, a wrong one from the other adds nothing
+  for (const q of QUIZ) assert.ok(q.options.includes(q.a), q.q);
+  const asked = QUIZ.find((q) => q.q === result.quiz.q);
+  const raised = once(mate, 'quiz:score');
+  assert.equal((await sky.emitWithAck('quiz:answer', asked.options.indexOf(asked.a))).correct, true);
+  assert.equal(result.quizScore, 50); // from the question stone
+  assert.deepEqual(await raised, { score: result.score + 50, quizScore: 100 });
+  const wrong = await mate.emitWithAck('quiz:answer', (asked.options.indexOf(asked.a) + 1) % 4);
+  assert.deepEqual([wrong.correct, wrong.answer], [false, asked.options.indexOf(asked.a)]);
+
   const board = await mate.emitWithAck('leaderboard:get');
-  assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Hill 1 of 7', score: result.score, feathers: 2, total: 2 });
+  assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Hill 1 of 7', score: result.score + 50, feathers: 2, total: 2 });
 
   // The journey goes on to the second hill
   const next = once(mate, 'game:start');
   sky.emit('game:start');
   assert.equal((await next).hill, 1);
 
+  // Progress is saved under each trekker's user ID
+  assert.deepEqual(JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')), { sky_1: 1, mate: 1 });
+
   sky.close(); mate.close();
   console.log('ok', result);
 } finally {
   clearTimeout(timeout);
   server.kill();
+  fs.rmSync(PROGRESS_FILE, { force: true });
 }

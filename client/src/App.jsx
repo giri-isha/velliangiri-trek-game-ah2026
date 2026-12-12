@@ -15,15 +15,18 @@ export default function App() {
     const onState = (s) => setLobby(s);
     const onStart = (g) => { setResult(null); setGame(g); };
     const onOver = (r) => setResult(r);
+    const onQuiz = (q) => setResult((r) => r && { ...r, ...q }); // a right answer raised the Kul's score
     socket.on('room:state', onState);
     socket.on('game:start', onStart);
     socket.on('game:over', onOver);
+    socket.on('quiz:score', onQuiz);
     socket.on('leaderboard', setBoard);
     socket.emit('leaderboard:get', setBoard);
     return () => {
       socket.off('room:state', onState);
       socket.off('game:start', onStart);
       socket.off('game:over', onOver);
+      socket.off('quiz:score', onQuiz);
       socket.off('leaderboard', setBoard);
     };
   }, []);
