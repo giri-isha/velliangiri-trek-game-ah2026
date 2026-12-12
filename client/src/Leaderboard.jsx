@@ -7,7 +7,7 @@ export default function Leaderboard({ rows }) {
         {rows.slice(0, 5).map((r, i) => (
           <li key={i}>
             <span className="board-kul">{r.kul}</span>
-            <span className="board-note">{r.chapter}, {r.feathers} of {r.total} home</span>
+            <span className="board-note">{r.chapter}, {r.feathers} of {r.total} companions</span>
             <span className="board-score">{r.score}</span>
           </li>
         ))}

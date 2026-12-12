@@ -10,12 +10,28 @@ const app = express();
 const httpServer = createServer(app);
 const io = new Server(httpServer);
 
-// Three chapters, each a bigger map and a longer, mistier night
-const CHAPTERS = {
-  foothills: { name: 'Dusk on the Foothills', w: 56, h: 38, pilgrims: 6, seconds: 360, mistEvery: 120, herdEvery: 30 },
-  stream: { name: 'The Forest Stream', w: 68, h: 46, pilgrims: 8, seconds: 480, mistEvery: 120, herdEvery: 22 },
-  mist: { name: 'Night of Mist', w: 80, h: 54, pilgrims: 10, seconds: 600, mistEvery: 110, herdEvery: 16 },
-};
+// The seven hills of Velliangiri, in the order they are climbed. Each has its own obstacle.
+const HILLS = [
+  { name: 'Vellai Vinayagar Hill', w: 44, h: 32, pilgrims: 2, seconds: 210, mistEvery: 999, herdEvery: 999,
+    intro: 'The steep climb begins. Rock ledges bar the slope, and a lamp marks each way through. Two of your group went ahead and strayed. Find them on the way.' },
+  { name: 'Pambatti Sunai Hill', w: 48, h: 34, pilgrims: 3, seconds: 240, mistEvery: 999, herdEvery: 45, slick: 9, pools: 2,
+    intro: 'Past the spring of Pambatti Sunai lies Vazhuku Paarai, the slippery rock. On wet rock you slide the way you were going until something stops you.' },
+  { name: 'Kai Thatti Sunai Hill', w: 52, h: 36, pilgrims: 3, seconds: 260, mistEvery: 90, herdEvery: 60, streamW: 4, pools: 7, ledgeGap: 5,
+    intro: 'Uneven stone steps, and spring water everywhere. The stream runs wide here: cross on the stepping stones, and walk round the pools.' },
+  { name: 'Ottar Samadhi Hill', w: 56, h: 38, pilgrims: 4, seconds: 280, mistEvery: 120, herdEvery: 14, rocks: 0.13,
+    intro: 'Stone steps choked with boulders. Thread your way between the rocks, and stand still when the elephants cross.' },
+  { name: 'Bheeman Kali Urundai Hill', w: 60, h: 40, pilgrims: 4, seconds: 300, mist0: 1, mistEvery: 70, herdEvery: 30, ledgeGap: 0, domes: 16,
+    intro: 'A flatter stretch, named for a great rounded rock. No ledges and no lamps here: only huge boulders looming out of the mist. Nobody walks alone.' },
+  { name: 'Aandi Sunai Hill', w: 64, h: 42, pilgrims: 5, seconds: 320, mistEvery: 100, herdEvery: 30, groves: 0.25, pools: 3, wind: 2.2,
+    intro: 'The trail leaves the trees and runs on towards the spring of Aandi Sunai. In the open the wind comes in gusts and pushes you back.' },
+  { name: 'Velliangiri Summit', w: 68, h: 46, pilgrims: 5, seconds: 360, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2,
+    intro: 'The last and steepest ascent, ledge upon ledge, in mist and wind. One light burns at the summit. Arrive together.' },
+];
+const PILGRIM_SPEED = Number(process.env.PILGRIM_SPEED) || 3.4; // tiles/s
+const FOLLOW_RANGE = 7; // companions stop when the trekker they follow is farther than this
+const PICKUP = 1.5, CALL = 4.5; // walk this close, or call from this far, and a strayed companion joins you
+const TOP = 2.5; // how close to the hilltop light counts as arrived
+const BLOCKED = new Set([2, 5]); // water, rock
 const SECONDS_OVERRIDE = Number(process.env.ROUND_SECONDS) || 0; // quick rounds for testing
 const TICK_MS = 1000 / 15;
 const BIRDS = ['KITE', 'HAWK', 'SWAN', 'DOVE', 'WREN', 'IBIS', 'TEAL', 'LARK', 'MYNA', 'CROW'];
@@ -23,6 +39,11 @@ const HERD_SPEED = 0.7, HERD_GAP = 2.2, HERD_SIZE = 4; // tiles/s, tiles between
 const rooms = new Map();
 const leaderboard = []; // ponytail: top 10 in memory, resets on restart; use a hosted DB if it must persist
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const walkable = (map, x, y) => {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  return tx >= 0 && ty >= 0 && tx < map.w && ty < map.h && !BLOCKED.has(map.tiles[ty][tx]);
+};
+const newRun = (room, hill = 0) => Object.assign(room, { hill, score: 0, saved: 0, met: 0, entry: null });
 
 function makeCode() {
   let code;
@@ -33,8 +54,8 @@ function makeCode() {
 
 function lobbyState(room) {
   return {
-    code: room.code, kul: room.kul, chapter: room.chapter, hostId: room.hostId, phase: room.phase,
-    players: Object.values(room.players).map(({ id, name, role }) => ({ id, name, role })),
+    code: room.code, kul: room.kul, hill: room.hill, hills: HILLS.map((h) => h.name), hostId: room.hostId, phase: room.phase,
+    players: Object.values(room.players).map(({ id, name }) => ({ id, name })),
   };
 }
 
@@ -42,7 +63,7 @@ io.on('connection', (socket) => {
   let room = null;
 
   function addPlayer(name) {
-    room.players[socket.id] = { id: socket.id, name: String(name || 'Pilgrim').slice(0, 16), role: 'ground', x: 0, y: 0 };
+    room.players[socket.id] = { id: socket.id, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0 };
     socket.join(room.code);
     io.to(room.code).emit('room:state', lobbyState(room));
   }
@@ -51,7 +72,8 @@ io.on('connection', (socket) => {
 
   socket.on('room:create', ({ name, kul } = {}, ack) => {
     if (room) return;
-    room = { code: makeCode(), chapter: 'stream', kul: String(kul || name || 'Kul').trim().slice(0, 20) || 'Kul', hostId: socket.id, phase: 'lobby', players: {}, game: null, timer: null };
+    room = { code: makeCode(), kul: String(kul || name || 'Kul').trim().slice(0, 20) || 'Kul', hostId: socket.id, phase: 'lobby', players: {}, game: null, timer: null };
+    newRun(room);
     rooms.set(room.code, room);
     addPlayer(name);
     ack?.({ ok: true, code: room.code });
@@ -68,26 +90,15 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, code: r.code });
   });
 
-  socket.on('role:pick', (role) => {
-    if (!room || room.phase !== 'lobby' || !['sky', 'ground'].includes(role)) return;
-    const skyTaken = Object.values(room.players).some((p) => p.role === 'sky' && p.id !== socket.id);
-    if (role === 'sky' && skyTaken) return;
-    room.players[socket.id].role = role;
-    io.to(room.code).emit('room:state', lobbyState(room));
-  });
-
-  socket.on('chapter:pick', (id) => {
-    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !Object.hasOwn(CHAPTERS, id)) return;
-    room.chapter = id;
+  // The host may start the journey from any hill; that begins a fresh run
+  socket.on('hill:pick', (n) => {
+    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !HILLS[n]) return;
+    newRun(room, n);
     io.to(room.code).emit('room:state', lobbyState(room));
   });
 
   socket.on('game:start', (ack) => {
     if (!room || socket.id !== room.hostId || room.phase !== 'lobby') return;
-    const ps = Object.values(room.players);
-    const sky = ps.filter((p) => p.role === 'sky').length;
-    const ground = ps.filter((p) => p.role === 'ground').length;
-    if (sky !== 1 || ground < 1) return ack?.({ ok: false, error: 'Need exactly 1 Sampati and at least 1 Seeker' });
     startGame(room);
     ack?.({ ok: true });
   });
@@ -101,10 +112,12 @@ io.on('connection', (socket) => {
 
   socket.on('sky:cry', () => {
     const p = room?.players[socket.id];
-    if (!p || p.role !== 'sky' || room.phase !== 'playing') return;
+    if (!p || room.phase !== 'playing') return;
     const now = Date.now();
     if (now - (p.lastCry || 0) < 2000) return;
     p.lastCry = now;
+    for (const pg of room.game.pilgrims)
+      if (pg.state === 'lost' && dist(p, pg) < CALL) { pg.state = 'following'; pg.followId = p.id; }
     io.to(room.code).emit('sky:cry', { x: p.x, y: p.y });
   });
 
@@ -125,14 +138,14 @@ io.on('connection', (socket) => {
 });
 
 function startGame(room) {
-  const ch = CHAPTERS[room.chapter];
+  const ch = HILLS[room.hill];
   const seconds = SECONDS_OVERRIDE || ch.seconds;
   const { pilgrims, ...map } = generateMap(Date.now(), ch);
   room.phase = 'playing';
   room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0, herd: [], nextHerdAt: ch.herdEvery };
   for (const p of Object.values(room.players)) { p.x = map.spawn.x; p.y = map.spawn.y; }
   io.to(room.code).emit('room:state', lobbyState(room));
-  io.to(room.code).emit('game:start', { map, chapter: ch.name, total: pilgrims.length, seconds });
+  io.to(room.code).emit('game:start', { map, hill: room.hill, chapter: ch.name, intro: ch.intro, wind: ch.wind || 0, total: pilgrims.length, seconds });
   room.timer = setInterval(() => tick(room), TICK_MS);
 }
 
@@ -141,10 +154,10 @@ function tick(room) {
   const dt = TICK_MS / 1000;
   g.timeLeft = Math.max(0, g.seconds - (Date.now() - g.startedAt) / 1000);
   const elapsed = g.seconds - g.timeLeft;
-  g.mist = Math.min(3, Math.floor(elapsed / g.ch.mistEvery));
+  g.mist = Math.min(3, (g.ch.mist0 || 0) + Math.floor(elapsed / g.ch.mistEvery));
 
   // Elephant herd: walks single file up from below the map, across the path, into the forest.
-  // Nothing hurts anyone; Seekers and pilgrims simply wait for it to pass.
+  // Nothing hurts anyone; pilgrims simply wait for it to pass.
   if (!g.herd.length && elapsed >= g.nextHerdAt) {
     const x = 8 + Math.floor(Math.random() * (g.map.w - 12)) + 0.5;
     g.herd = Array.from({ length: HERD_SIZE }, (_, i) => ({ x, y: g.map.h + 1 + i * HERD_GAP, calf: i === HERD_SIZE - 1 }));
@@ -153,12 +166,11 @@ function tick(room) {
   if (g.herd.length && g.herd.at(-1).y < g.map.h - 13) { g.herd = []; g.nextHerdAt = elapsed + g.ch.herdEvery; }
 
   const players = Object.values(room.players);
-  const seekers = players.filter((p) => p.role === 'ground');
-  const chainEnd = {}; // pilgrims follow each other in a line behind their Seeker
+  const chainEnd = {}; // companions walk in a line behind the trekker who found them
 
   for (const pg of g.pilgrims) {
     if (pg.state === 'lost') {
-      const finder = seekers.find((s) => dist(s, pg) < 1.2);
+      const finder = players.find((s) => dist(s, pg) < PICKUP);
       if (finder) { pg.state = 'following'; pg.followId = finder.id; }
     }
     if (pg.state === 'following') {
@@ -167,20 +179,22 @@ function tick(room) {
       const target = chainEnd[leader.id] || leader;
       chainEnd[leader.id] = pg;
       const d = dist(target, pg);
-      if (d > 0.9 && !g.herd.some((e) => dist(e, pg) < 1.5)) {
-        // ponytail: followers walk straight at their leader, through rocks/water; pathfind if it looks wrong
-        const step = Math.min(d - 0.9, 6 * dt);
-        pg.x += ((target.x - pg.x) / d) * step;
-        pg.y += ((target.y - pg.y) / d) * step;
+      if (d > 0.9 && dist(leader, pg) < FOLLOW_RANGE && !g.herd.some((e) => dist(e, pg) < 1.5)) {
+        // ponytail: no pathfinding, companions walk straight at their leader and slide along water and rock
+        const slow = g.map.tiles[Math.floor(pg.y)][Math.floor(pg.x)] === 4 ? 0.5 : 1;
+        const step = Math.min(d - 0.9, PILGRIM_SPEED * slow * dt);
+        const nx = pg.x + ((target.x - pg.x) / d) * step, ny = pg.y + ((target.y - pg.y) / d) * step;
+        if (walkable(g.map, nx, pg.y)) pg.x = nx;
+        if (walkable(g.map, pg.x, ny)) pg.y = ny;
       }
-      if (g.map.lamps.some((l) => dist(l, pg) < 1.5)) {
+      if (dist(g.map.goal, pg) < TOP) {
         pg.state = 'home'; pg.followId = null; g.feathers++;
       }
     }
   }
 
   io.to(room.code).emit('game:tick', {
-    players: players.map(({ id, name, role, x, y }) => ({ id, name, role, x, y })),
+    players: players.map(({ id, name, x, y }) => ({ id, name, x, y })),
     pilgrims: g.pilgrims,
     elephants: g.herd,
     feathers: g.feathers,
@@ -188,22 +202,35 @@ function tick(room) {
     mist: g.mist,
   });
 
-  const allHome = g.pilgrims.every((p) => p.state === 'home');
-  if (g.timeLeft <= 0 || allHome) endGame(room, allHome);
+  // The hill is climbed when every trekker stands in the light at the top
+  const arrived = players.every((p) => dist(p, g.map.goal) < TOP);
+  if (g.timeLeft <= 0 || arrived) endGame(room, arrived);
 }
 
-function endGame(room, allHome) {
+function endGame(room, arrived) {
   clearInterval(room.timer);
   room.timer = null;
   room.phase = 'lobby';
   const g = room.game;
-  const timeBonus = allHome ? Math.ceil(g.timeLeft) * 2 : 0;
-  const score = g.feathers * 100 + (allHome ? 300 : 0) + timeBonus;
-  leaderboard.push({ kul: room.kul, chapter: g.ch.name, score, feathers: g.feathers, total: g.pilgrims.length });
+  if (arrived) for (const pg of g.pilgrims) // whoever is walking with the group arrives with it
+    if (pg.state === 'following' && room.players[pg.followId] && dist(room.players[pg.followId], pg) < FOLLOW_RANGE) { pg.state = 'home'; g.feathers++; }
+  const allHome = arrived && g.pilgrims.every((p) => p.state === 'home');
+  const timeBonus = arrived ? Math.ceil(g.timeLeft) * 2 : 0;
+  const hillScore = g.feathers * 100 + (arrived ? 200 : 0) + (allHome ? 300 : 0) + timeBonus;
+  const hill = room.hill, last = hill === HILLS.length - 1;
+  room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length;
+  // One leaderboard row per journey, updated after every hill
+  const entry = (room.entry ??= {});
+  Object.assign(entry, { kul: room.kul, chapter: `Hill ${hill + 1} of ${HILLS.length}`, score: room.score, feathers: room.saved, total: room.met });
+  if (!leaderboard.includes(entry)) leaderboard.push(entry);
   leaderboard.sort((a, b) => b.score - a.score);
   leaderboard.length = Math.min(10, leaderboard.length);
   io.emit('leaderboard', leaderboard);
-  io.to(room.code).emit('game:over', { feathers: g.feathers, total: g.pilgrims.length, allHome, score, timeBonus, chapter: g.ch.name });
+  io.to(room.code).emit('game:over', {
+    feathers: g.feathers, total: g.pilgrims.length, arrived, allHome, timeBonus, hillScore, hill, chapter: g.ch.name, last,
+    score: room.score, saved: room.saved, met: room.met,
+  });
+  if (last) newRun(room); else room.hill++;
   io.to(room.code).emit('room:state', lobbyState(room));
 }
 
@@ -213,4 +240,4 @@ app.use(express.static(clientDist));
 app.get(/.*/, (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 
 const PORT = process.env.PORT || 3001;
-httpServer.listen(PORT, () => console.log(`Sampati's Eye running on port ${PORT}`));
+httpServer.listen(PORT, () => console.log(`Seven Hills running on port ${PORT}`));

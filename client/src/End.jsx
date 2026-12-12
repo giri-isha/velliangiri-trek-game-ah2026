@@ -1,3 +1,4 @@
+import { socket } from './socket';
 import Scene, { Feather } from './Scene';
 import Leaderboard from './Leaderboard';
 
@@ -15,32 +16,45 @@ function Crest({ feathers, total }) {
     );
   });
   return (
-    <div className="crest" role="img" aria-label={`${feathers} of ${total} feathers regrown`}>
+    <div className="crest" role="img" aria-label={`${feathers} of ${total} hills climbed`}>
       {wing(-1)}{wing(1)}
     </div>
   );
 }
 
-export default function End({ result, board, kul, onExit }) {
-  const { allHome, feathers, total, score, timeBonus } = result;
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
+
+// Shown after every hill; after the seventh it becomes the ending
+export default function End({ result, board, kul, isHost, onExit }) {
+  const { arrived, allHome, feathers, total, score, hillScore, timeBonus, hill, last, saved, met } = result;
+  const sunrise = last && arrived;
   return (
-    <div className={`end ${allHome ? 'home' : ''}`}>
-      <Scene mood={allHome ? 'sunrise' : 'night'} cast={allHome ? 'rise' : 'watch'}>
+    <div className={`end ${arrived ? 'home' : ''}`}>
+      <Scene mood={sunrise ? 'sunrise' : arrived ? 'dawn' : 'night'} cast="none">
         <div className="end-body">
-          <Crest feathers={feathers} total={total} />
-          <h1>{allHome ? 'Every pilgrim is home' : 'Night has fallen'}</h1>
+          {/* Seven flames, one for each hill climbed */}
+          <Crest feathers={arrived ? hill + 1 : hill} total={7} />
+          <h1>{!arrived ? 'Night caught you on the slope' : last ? 'The top of the seventh hill' : `The ${ORDINAL[hill]} hill is climbed`}</h1>
           <p className="caption">
-            {allHome ? 'Every feather was a kindness.' : 'The others will wait by their lanterns for morning.'}
+            {sunrise ? `The summit of Thenkailayam, the Kailash of the South. Seven hills climbed, ${saved} of ${met} companions with you, and the sun rising over Shiva's hill.`
+              : last ? `Seven hills, and ${saved} of ${met} companions brought along.`
+              : allHome ? 'The whole group stands at the top together. The next hill waits above.'
+              : arrived ? 'You reached the top, though some companions are still out on the slope.'
+              : 'You rest where you are, and go on at first light.'}
           </p>
           <div className="panel tally">
             <dl>
-              <div><dt>{feathers} of {total} pilgrims guided home</dt><dd>{feathers * 100}</dd></div>
+              <div><dt>{feathers} of {total} companions brought to the top</dt><dd>{feathers * 100}</dd></div>
+              {arrived && <div><dt>The group arrived together</dt><dd>200</dd></div>}
               {allHome && <div><dt>No one left behind</dt><dd>300</dd></div>}
-              {allHome && <div><dt>Home before nightfall</dt><dd>{timeBonus}</dd></div>}
+              {arrived && <div><dt>Time to spare</dt><dd>{timeBonus}</dd></div>}
+              {score > hillScore && <div><dt>Hills below</dt><dd>{score - hillScore}</dd></div>}
               <div className="total"><dt>{kul}</dt><dd>{score}</dd></div>
             </dl>
             <Leaderboard rows={board} />
-            <button className="btn primary" onClick={onExit}>Back to the room</button>
+            {last ? <button className="btn primary" onClick={onExit}>Back to the room</button>
+              : isHost ? <button className="btn primary" onClick={() => socket.emit('game:start')}>Climb the {ORDINAL[hill + 1]} hill</button>
+              : <p className="muted" role="status">Waiting for the host to lead on.</p>}
           </div>
         </div>
       </Scene>

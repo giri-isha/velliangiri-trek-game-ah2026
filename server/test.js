@@ -1,4 +1,4 @@
-// Smoke test: boots the server, plays one full round with two socket clients.
+// Smoke test: boots the server, two trekkers gather their companions and climb the first hill round water and rock.
 // Run: npm test --prefix server
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,13 +11,12 @@ assert.deepEqual(a, b);
 assert.equal(a.tiles.length, 40);
 assert.equal(a.tiles[0].length, 60);
 assert.equal(a.pilgrims.length, 8);
-assert.equal(a.lamps.length, 5);
+assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the stream
 assert.equal(a.markers.length, 6);
-for (const m of a.markers) assert.ok(a.canopy[m.y][m.x], 'ford markers are under canopy');
 
 const PORT = 3999;
 const server = spawn(process.execPath, ['index.js'], {
-  cwd: import.meta.dirname, env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'],
+  cwd: import.meta.dirname, env: { ...process.env, PORT, PILGRIM_SPEED: 40 }, stdio: ['ignore', 'pipe', 'inherit'],
 });
 const timeout = setTimeout(() => { server.kill(); throw new Error('timed out'); }, 40000);
 
@@ -28,37 +27,51 @@ try {
     s.on('connect', () => res(s));
   });
   const once = (s, ev) => new Promise((res) => s.once(ev, res));
-  const [sky, seeker] = await Promise.all([connect(), connect()]);
+  const [sky, mate] = await Promise.all([connect(), connect()]);
 
   const { code } = await sky.emitWithAck('room:create', { name: 'Sky', kul: 'Garuda' });
   assert.match(code, /^[A-Z]{4}\d\d$/);
-  assert.equal((await seeker.emitWithAck('room:join', { code: 'NOPE00', name: 'x' })).ok, false);
-  assert.equal((await seeker.emitWithAck('room:join', { code, name: 'Seeker' })).ok, true);
+  assert.equal((await mate.emitWithAck('room:join', { code: 'NOPE00', name: 'x' })).ok, false);
+  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate' })).ok, true);
+  sky.emit('hill:pick', 99); // ignored
 
-  // Both are Seekers by default, so the round can't start yet
-  assert.equal((await sky.emitWithAck('game:start')).ok, false);
-  sky.emit('role:pick', 'sky');
-  sky.emit('chapter:pick', 'nope'); sky.emit('chapter:pick', 'foothills');
-  const started = once(seeker, 'game:start');
+  const started = once(mate, 'game:start');
   assert.equal((await sky.emitWithAck('game:start')).ok, true);
-  const { map, total } = await started;
-  assert.equal(total, 6);
-  assert.equal(map.w, 56);
+  const { map, total, hill } = await started;
+  assert.deepEqual([hill, total, map.w], [0, 2, 44]);
 
-  // The Seeker visits every pilgrim, then a lamp: all 8 come home
-  const over = once(seeker, 'game:over');
-  seeker.on('game:tick', (s) => {
-    const lost = s.pilgrims.find((p) => p.state === 'lost');
-    seeker.emit('player:move', lost || map.lamps[0]);
+  // Steps-to-the-top for every walkable tile; one trekker leads each companion along it
+  const steps = map.tiles.map((r) => r.map(() => Infinity));
+  const queue = [[Math.floor(map.goal.x), Math.floor(map.goal.y), 0]];
+  for (const [x, y, d] of queue) {
+    if (!(steps[y]?.[x] > d) || [2, 5].includes(map.tiles[y][x])) continue;
+    steps[y][x] = d;
+    queue.push([x + 1, y, d + 1], [x - 1, y, d + 1], [x, y + 1, d + 1], [x, y - 1, d + 1]);
+  }
+  const over = once(mate, 'game:over');
+  sky.on('game:tick', (s) => {
+    const p = s.pilgrims.find((q) => q.state !== 'home');
+    if (!p) { sky.emit('player:move', map.goal); return mate.emit('player:move', map.goal); }
+    if (p.state === 'lost') return sky.emit('player:move', p);
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    const [nx, ny] = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].sort((a, b) => (steps[a[1]]?.[a[0]] ?? Infinity) - (steps[b[1]]?.[b[0]] ?? Infinity))[0];
+    sky.emit('player:move', { x: nx + 0.5 + (nx - x) * 0.9, y: ny + 0.5 + (ny - y) * 0.9 });
   });
   const result = await over;
   assert.equal(result.allHome, true);
-  assert.equal(result.feathers, 6);
-  assert.ok(result.score >= 900);
-  const board = await seeker.emitWithAck('leaderboard:get');
-  assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Dusk on the Foothills', score: result.score, feathers: 6, total: 6 });
+  assert.equal(result.feathers, 2);
+  assert.equal(result.arrived, true);
+  assert.equal(result.last, false);
+  assert.ok(result.score >= 600);
+  const board = await mate.emitWithAck('leaderboard:get');
+  assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Hill 1 of 7', score: result.score, feathers: 2, total: 2 });
 
-  sky.close(); seeker.close();
+  // The journey goes on to the second hill
+  const next = once(mate, 'game:start');
+  sky.emit('game:start');
+  assert.equal((await next).hill, 1);
+
+  sky.close(); mate.close();
   console.log('ok', result);
 } finally {
   clearTimeout(timeout);

@@ -28,10 +28,8 @@ export default function App() {
     };
   }, []);
 
-  const role = lobby?.players.find((p) => p.id === socket.id)?.role;
-
   if (game) {
-    return <Game game={game} role={role} kul={lobby?.kul} result={result} board={board}
+    return <Game game={game} isHost={lobby?.hostId === socket.id} kul={lobby?.kul} result={result} board={board}
       onExit={() => { setGame(null); setResult(null); }} />;
   }
   if (story) return <Story onDone={() => setStory(false)} />;
