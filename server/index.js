@@ -24,7 +24,7 @@ const HILLS = [
     intro: 'A flatter stretch, named for a great rounded rock. No ledges and no lamps here: only huge boulders looming out of the mist. Nobody walks alone.' },
   { name: 'Aandi Sunai Hill', w: 64, h: 42, pilgrims: 5, seconds: 320, mistEvery: 100, herdEvery: 30, groves: 0.25, pools: 3, wind: 2.2,
     intro: 'The trail leaves the trees and runs on towards the spring of Aandi Sunai. In the open the wind comes in gusts and pushes you back.' },
-  { name: 'Velliangiri Summit', w: 68, h: 46, pilgrims: 5, seconds: 360, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2,
+  { name: 'Velliangiri Summit', w: 68, h: 46, pilgrims: 5, seconds: 360, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2, groves: 0,
     intro: 'The last and steepest ascent, ledge upon ledge, in mist and wind. One light burns at the summit. Arrive together.' },
 ];
 const PILGRIM_SPEED = Number(process.env.PILGRIM_SPEED) || 3.4; // tiles/s
@@ -43,7 +43,8 @@ const walkable = (map, x, y) => {
   const tx = Math.floor(x), ty = Math.floor(y);
   return tx >= 0 && ty >= 0 && tx < map.w && ty < map.h && !BLOCKED.has(map.tiles[ty][tx]);
 };
-const newRun = (room, hill = 0) => Object.assign(room, { hill, score: 0, saved: 0, met: 0, entry: null });
+// start: the hill this journey began on; climbed: how many hills of it the group has topped
+const newRun = (room, hill = 0) => Object.assign(room, { hill, start: hill, climbed: 0, score: 0, saved: 0, met: 0, entry: null });
 
 function makeCode() {
   let code;
@@ -218,7 +219,7 @@ function endGame(room, arrived) {
   const timeBonus = arrived ? Math.ceil(g.timeLeft) * 2 : 0;
   const hillScore = g.feathers * 100 + (arrived ? 200 : 0) + (allHome ? 300 : 0) + timeBonus;
   const hill = room.hill, last = hill === HILLS.length - 1;
-  room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length;
+  room.score += hillScore; room.saved += g.feathers; room.met += g.pilgrims.length; room.climbed += arrived ? 1 : 0;
   // One leaderboard row per journey, updated after every hill
   const entry = (room.entry ??= {});
   Object.assign(entry, { kul: room.kul, chapter: `Hill ${hill + 1} of ${HILLS.length}`, score: room.score, feathers: room.saved, total: room.met });
@@ -228,7 +229,7 @@ function endGame(room, arrived) {
   io.emit('leaderboard', leaderboard);
   io.to(room.code).emit('game:over', {
     feathers: g.feathers, total: g.pilgrims.length, arrived, allHome, timeBonus, hillScore, hill, chapter: g.ch.name, last,
-    score: room.score, saved: room.saved, met: room.met,
+    score: room.score, saved: room.saved, met: room.met, start: room.start, climbed: room.climbed,
   });
   if (last) newRun(room); else room.hill++;
   io.to(room.code).emit('room:state', lobbyState(room));

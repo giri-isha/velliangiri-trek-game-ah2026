@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { socket } from './socket';
 import { sfx, startAmbient, toggleMute } from './sound';
 import {
-  hash, buildHill, makePerson, animatePerson, makeElephant, animateElephant, makeLamp, glow, nameTag,
+  hash, buildHill, makePerson, animatePerson, makeElephant, animateElephant, makeLamp, makeShrine, glow, nameTag,
   companionLook, MY_LOOK, MATE_LOOK,
 } from './models';
 import End from './End';
@@ -67,7 +67,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   };
 
   useEffect(() => {
-    if (result) (result.arrived ? sfx.home : sfx.night)();
+    if (result) (result.arrived ? (result.last ? sfx.bell : sfx.home) : sfx.night)();
   }, [result]);
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.25;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     const scene = new THREE.Scene();
     scene.background = NIGHT.clone();
     scene.fog = new THREE.FogExp2(NIGHT.clone(), 0.05);
@@ -87,17 +87,21 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     moon.position.set(-0.5, 1, -0.3);
     scene.add(sky, moon);
 
-    const world = buildHill(map);
+    const summit = hill === HILLS - 1;
+    const world = buildHill(map, { rocky: summit });
     scene.add(world.group);
     const stopAmbient = startAmbient();
 
-    // Lamps at the ways through the ledges, and the tall lamp at the top
+    // Lamps at the ways through the ledges, and at the top a tall lamp, or on the summit the shrine
     const lamps = map.lamps.map((l) => { const m = makeLamp(); m.position.set(l.x, 0.1, l.y); scene.add(m); return m; });
-    const top = makeLamp(true); top.position.set(map.goal.x, 0.1, map.goal.y); scene.add(top);
-    if (hill === HILLS - 1) for (let i = 0; i < 8; i++) { // the summit is shown only as light: a ring of flames round the tall lamp
+    const top = summit ? makeShrine() : makeLamp(true);
+    top.position.set(map.goal.x, 0.1, map.goal.y - (summit ? 0.6 : 0)); scene.add(top);
+    if (summit) for (let i = 0; i <= 4; i++) { // a half ring of small lamps on the path side of the shrine
       const m = makeLamp(); m.scale.setScalar(0.55);
-      m.position.set(map.goal.x + Math.cos(i * Math.PI / 4) * 2.4, 0.1, map.goal.y + Math.sin(i * Math.PI / 4) * 2.4); scene.add(m);
+      m.position.set(map.goal.x + Math.cos(i * Math.PI / 4) * 2.6, 0.1, map.goal.y + Math.sin(i * Math.PI / 4) * 2.6); scene.add(m);
     }
+    // The sun, rising beyond the top of the hill when the group arrives
+    const sun = glow('#ffd59a', 46); sun.position.set(map.goal.x, -10, -60); scene.add(sun);
     // Gusts of wind, seen as streaks blowing down the trail
     const streaks = new THREE.LineSegments(
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(90 * 6), 3)),
@@ -145,6 +149,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
     let state = { players: [], pilgrims: [], elephants: [], timeLeft: game.seconds, mist: 0 };
     const me = { ...map.spawn };
+    if (import.meta.env.DEV) window.me = me; // lets a dev-server test script move you, like window.socket
     const keys = {};
     const seen = {}; // last known state of each companion
     const moved = {}; // per character: when it last moved
@@ -273,6 +278,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       scene.fog.density = (0.045 + s.mist * 0.03) * (1 - dawn * 0.75);
       sky.intensity = 0.85 + dawn * 2; moon.intensity = 0.55 + dawn * 1.2;
       moon.color.set('#a9bcff').lerp(DAWN, dawn);
+      sun.visible = dawn > 0.01; sun.position.y = -10 + dawn * 24;
 
       // Me and my lantern
       meModel.position.set(me.x, 0.1, me.y);
@@ -324,6 +330,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       // Lamps: every flame flickers, and the nearest few cast real light
       lamps.forEach((m, i) => { m.userData.halo.scale.setScalar(3.2 * (1 + Math.sin(t * 8 + i) * 0.06)); m.userData.flame.scale.y = 1 + Math.sin(t * 11 + i * 2) * 0.15; });
       top.userData.halo.scale.setScalar(4 * flicker); topLight.intensity = 60 * flicker;
+      if (top.userData.beam) top.userData.beam.material.opacity = 0.2 * (1 - dawn); // gone by sunrise
       [...map.lamps].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))
         .slice(0, lampLights.length).forEach((l, i) => { lampLights[i].position.set(l.x, 2.2, l.y); lampLights[i].intensity = 22 * flicker; });
 
@@ -427,8 +434,9 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         camera.position.copy(camPos); camera.lookAt(camLook);
         world.fade(1e6, 1e6, dt);
       } else {
-        camPos.lerp(new THREE.Vector3(me.x, 6.6, me.y + 5.6), ease(6));
-        camLook.lerp(new THREE.Vector3(me.x, 0.9, me.y - 1.4), ease(8));
+        // On arrival the camera lifts and looks out over the hill towards the sunrise
+        camPos.lerp(new THREE.Vector3(me.x, 6.6 + dawn * 5, me.y + 5.6 + dawn * 7), ease(over?.arrived ? 0.8 : 6));
+        camLook.lerp(new THREE.Vector3(me.x, 0.9 + dawn * 6, me.y - 1.4 - dawn * 10), ease(over?.arrived ? 0.8 : 8));
         camera.position.copy(camPos); camera.lookAt(camLook);
         world.fade(me.x, me.y, dt);
         if (mouseLook()) document.exitPointerLock();
@@ -522,6 +530,12 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         <kbd>V</kbd> change view <kbd>Space</kbd> call out <kbd>H</kbd> help <kbd>M</kbd> sound
       </p>
 
+      {result?.last && result.arrived && (
+        <div className="summit-moment" role="status">
+          <h2>Thenkailayam</h2>
+          <p>Your group stands at the summit as the sun comes up over the seven hills. Sit a while.</p>
+        </div>
+      )}
       {result && <End result={result} board={board} kul={kul} isHost={isHost} onExit={onExit} />}
     </>
   );

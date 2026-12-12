@@ -26,18 +26,20 @@ const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'sevent
 
 // Shown after every hill; after the seventh it becomes the ending
 export default function End({ result, board, kul, isHost, onExit }) {
-  const { arrived, allHome, feathers, total, score, hillScore, timeBonus, hill, last, saved, met } = result;
+  const { arrived, allHome, feathers, total, score, hillScore, timeBonus, hill, last, saved, met, start, climbed } = result;
   const sunrise = last && arrived;
+  const walked = hill - start + 1; // hills attempted this journey
+  const journey = climbed === 7 ? 'Seven hills' : `${climbed} of ${walked} ${walked === 1 ? 'hill' : 'hills'} climbed`;
   return (
-    <div className={`end ${arrived ? 'home' : ''}`}>
+    <div className={`end ${arrived ? 'home' : ''} ${sunrise ? 'summit' : ''}`}>
       <Scene mood={sunrise ? 'sunrise' : arrived ? 'dawn' : 'night'} cast="none">
         <div className="end-body">
-          {/* Seven flames, one for each hill climbed */}
-          <Crest feathers={arrived ? hill + 1 : hill} total={7} />
+          {/* Seven petals, one lit for each hill climbed this journey */}
+          <Crest feathers={climbed} total={7} />
           <h1>{!arrived ? 'Night caught you on the slope' : last ? 'The top of the seventh hill' : `The ${ORDINAL[hill]} hill is climbed`}</h1>
           <p className="caption">
-            {sunrise ? `The summit of Thenkailayam, the Kailash of the South. Seven hills climbed, ${saved} of ${met} companions with you, and the sun rising over Shiva's hill.`
-              : last ? `Seven hills, and ${saved} of ${met} companions brought along.`
+            {sunrise ? `The summit of Thenkailayam, the Kailash of the South. ${journey}, ${saved} of ${met} companions with you, and the sun rising over Shiva's hill.`
+              : last ? `${journey}, and ${saved} of ${met} companions brought along.`
               : allHome ? 'The whole group stands at the top together. The next hill waits above.'
               : arrived ? 'You reached the top, though some companions are still out on the slope.'
               : 'You rest where you are, and go on at first light.'}

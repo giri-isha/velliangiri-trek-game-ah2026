@@ -147,14 +147,46 @@ export function makeLamp(big = false) {
     }));
     beam.position.y = 17;
     g.add(beam);
+    g.userData.beam = beam;
   }
-  g.userData = { flame, halo };
+  Object.assign(g.userData, { flame, halo });
+  return g;
+}
+
+// The summit shrine: a Swayambhu lingam under three great rocks, garlanded, with small oil lamps before it
+export function makeShrine() {
+  const g = new THREE.Group(), rock = mat('#6f6a66'), dark = mat('#1f1e22', { roughness: 0.4, flatShading: false });
+  const boulder = (x, y, z, sx, sy, sz, ry) => { const b = part(new THREE.IcosahedronGeometry(1, 0), rock, x, y, z); b.scale.set(sx, sy, sz); b.rotation.y = ry; g.add(b); };
+  g.add(part(new THREE.BoxGeometry(3.4, 0.2, 2.6), mat('#8d8a84'), 0, 0.1, 0.1)); // the stone floor before it
+  boulder(-1.45, 1.05, -0.4, 0.85, 1.3, 1.05, 0.4); boulder(1.45, 1.05, -0.4, 0.85, 1.3, 1.05, 2.1); // two side rocks
+  boulder(0, 1.1, -1.35, 1.7, 1.25, 0.75, 1.2); // the back rock
+  boulder(0, 2.45, -0.5, 2.3, 0.42, 1.5, 0.3); // the overhang across them
+  g.add(part(new THREE.CylinderGeometry(0.44, 0.48, 0.2, 18), dark, 0, 0.3, -0.35)); // the base
+  g.add(part(new THREE.BoxGeometry(0.16, 0.08, 0.46), dark, 0, 0.32, 0.05)); // its spout, facing the path
+  g.add(part(new THREE.CylinderGeometry(0.17, 0.19, 0.46, 18), dark, 0, 0.62, -0.35));
+  g.add(part(new THREE.SphereGeometry(0.17, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), dark, 0, 0.85, -0.35));
+  const garland = part(new THREE.TorusGeometry(0.3, 0.055, 6, 18), mat('#f29a1d'), 0, 0.44, -0.35); garland.rotation.x = Math.PI / 2;
+  g.add(garland);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), new THREE.MeshBasicMaterial({ color: '#ffe2a0', fog: false }));
+  for (const x of [-0.65, 0.65]) { // two small clay lamps
+    g.add(part(new THREE.CylinderGeometry(0.1, 0.06, 0.07, 8), mat('#9a5a32'), x, 0.24, 0.2));
+    const f = flame.clone(); f.position.set(x, 0.34, 0.2); g.add(f);
+  }
+  const halo = glow('#ffb45a', 3); halo.position.set(0, 0.8, -0.2); g.add(halo);
+  // The column of light over the top, seen from anywhere on the hill
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.6, 30, 16, 1, true), new THREE.MeshBasicMaterial({
+    color: '#ffdc9a', transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide,
+  }));
+  beam.position.y = 17.5; g.add(beam);
+  g.scale.setScalar(1.35);
+  g.userData = { flame, halo, beam };
   return g;
 }
 
 const WET = new Set([2, 3]);
 // The hill itself: ground, stream, rocks, thickets, grass and trees. Returns the group and its trees (for fading).
-export function buildHill(map) {
+// rocky: the summit, bare stone above the forest
+export function buildHill(map, { rocky = false } = {}) {
   const group = new THREE.Group();
   const tile = (x, z) => map.tiles[Math.max(0, Math.min(map.h - 1, Math.floor(z)))][Math.max(0, Math.min(map.w - 1, Math.floor(x)))];
 
@@ -173,6 +205,7 @@ export function buildHill(map) {
       if (around.includes(1)) c.set('#8a7551').offsetHSL(0, 0, (fine - 0.5) * 0.06);
       else if (around.includes(6)) c.set('#7d8c99').offsetHSL(0, 0, (fine - 0.5) * 0.08);
       else if (around.includes(5)) c.set('#4c5348');
+      else if (rocky) c.setHSL(0.09 + n * 0.04, 0.13, 0.2 + n * 0.09 + fine * 0.03);
       else c.setHSL(0.31 + n * 0.05, 0.42, 0.17 + n * 0.07 + fine * 0.03);
     }
     colors.set([c.r, c.g, c.b], i * 3);
@@ -216,7 +249,9 @@ export function buildHill(map) {
         bushes.push({ x: bx, y: s * 0.7, z: bz, sx: s, sy: s * 0.85, sz: s, ry: r(62 + i) * 6, color: r(66 + i) < 0.5 ? '#214a2a' : '#2b5a30' });
         if (r(70 + i) < 0.35) berries.push({ x: bx + s * 0.5, y: s * 1.2, z: bz + s * 0.4, s: 0.045 });
       }
-    } else if (t === 0 && r(80) < 0.6) {
+    } else if (t === 0 && rocky && r(120) < 0.1) { // loose stones on the bare summit
+      rocks.push({ x: x + r(121), y: 0.1, z: z + r(122), s: 0.14 + r(123) * 0.16, ry: r(124) * 6, color: '#77736e' });
+    } else if (t === 0 && r(80) < (rocky ? 0.2 : 0.6)) {
       for (let i = 0; i < 3; i++) blades.push({ x: x + r(81 + i), y: 0.2, z: z + r(84 + i), sx: 1, sy: 0.5 + r(87 + i) * 0.6, sz: 1, ry: r(90 + i) * 6, rz: (r(93 + i) - 0.5) * 0.5, color: r(96 + i) < 0.5 ? '#5f9a52' : '#74ad5c' });
     }
     if (map.canopy[z][x] && t !== 2 && t !== 3 && t !== 5 && r(100) < 0.5) {

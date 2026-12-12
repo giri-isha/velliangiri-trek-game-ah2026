@@ -29,6 +29,9 @@ export const sfx = {
   herd: () => { tone(90, 1.1, { to: 140, type: 'sawtooth', gain: 0.07 }); tone(140, 0.9, { to: 70, type: 'sawtooth', gain: 0.06, delay: 0.9 }); },
   home: () => chord([523, 659, 784, 1047, 1319], 1.8, 0.2, 0.09),
   night: () => chord([392, 330, 262], 1.6, 0.3, 0.09),
+  bell: () => { // a temple bell, rung three times: a few out-of-tune partials that fade slowly
+    for (const at of [0, 2.4, 4.8]) [1, 2.01, 2.76, 4.07, 5.43].forEach((k, i) => tone(196 * k, 5 - i * 0.7, { gain: 0.1 / (i + 1), delay: at }));
+  },
 };
 
 // Night crickets. Returns a function that stops them.

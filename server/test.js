@@ -71,6 +71,8 @@ try {
   assert.equal(result.feathers, 2);
   assert.equal(result.arrived, true);
   assert.equal(result.last, false);
+  assert.equal(result.climbed, 1); // the end screen lights one flame per hill topped this journey
+  assert.equal(result.start, 0);
   assert.ok(result.score >= 600);
   const board = await mate.emitWithAck('leaderboard:get');
   assert.deepEqual(board[0], { kul: 'Garuda', chapter: 'Hill 1 of 7', score: result.score, feathers: 2, total: 2 });

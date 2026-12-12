@@ -70,8 +70,8 @@ input::placeholder { color: #6b7493; }
 
 /* Title screen */
 .title-screen { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(320px, 440px); gap: clamp(24px, 5vw, 72px);
-  align-items: end; padding: clamp(20px, 5vw, 64px); max-width: 1320px; margin: 0 auto; }
-.title-block h1 { font-size: clamp(54px, 8.5vw, 124px); color: var(--flame); text-shadow: 0 0 60px rgba(242, 160, 60, 0.45); letter-spacing: -0.01em; }
+  align-items: end; padding: clamp(20px, min(5vw, 6vh), 64px); max-width: 1320px; margin: 0 auto; }
+.title-block h1 { font-size: clamp(54px, min(8.5vw, 13vh), 124px); color: var(--flame); text-shadow: 0 0 60px rgba(242, 160, 60, 0.45); letter-spacing: -0.01em; }
 .pitch { font-size: clamp(18px, 1.6vw, 22px); max-width: 34rem; margin-top: 14px; }
 .lore { font-style: italic; max-width: 34rem; margin-top: 10px; opacity: .85; }
 .how { list-style: none; padding: 0; margin: 22px 0 14px; max-width: 34rem; display: grid; gap: 8px; color: var(--dim); }
@@ -177,6 +177,12 @@ kbd + kbd { margin-left: 0; }
 /* Ending */
 .end { position: fixed; inset: 0; animation: fade 2s both; }
 .end.home { animation-delay: 3.5s; } /* let the sunrise play over the forest first */
+.end.summit { animation-delay: 9s; } /* and at the summit, longer */
+.summit-moment { position: fixed; inset: 0; display: grid; place-content: center; gap: 10px; padding: 24px; text-align: center; pointer-events: none;
+  color: #fff3cc; text-shadow: 0 2px 30px rgba(60, 20, 0, 0.7); animation: summit 9.5s both; }
+.summit-moment h2 { font: 400 clamp(54px, 9vw, 120px)/1 var(--display); text-shadow: 0 0 50px rgba(255, 190, 110, 0.8); }
+.summit-moment p { font: 400 clamp(20px, 2.2vw, 28px) var(--display); max-width: 36rem; margin: 0 auto; }
+@keyframes summit { 0%, 12% { opacity: 0; transform: translateY(10px); } 30%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 .end-body { min-height: 100%; display: grid; justify-items: center; align-content: center; gap: 10px; padding: 28px 18px; text-align: center; }
 .end h1 { font-size: clamp(38px, 6vw, 76px); color: var(--flame); text-shadow: 0 2px 30px rgba(0, 0, 0, 0.5); }
 .end.home h1 { color: #fff3cc; }
