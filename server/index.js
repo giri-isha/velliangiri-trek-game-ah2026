@@ -92,7 +92,7 @@ io.on('connection', (socket) => {
 
   // The host may start the journey from any hill; that begins a fresh run
   socket.on('hill:pick', (n) => {
-    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !HILLS[n]) return;
+    if (!room || socket.id !== room.hostId || room.phase !== 'lobby' || !Number.isInteger(n) || !HILLS[n]) return;
     newRun(room, n);
     io.to(room.code).emit('room:state', lobbyState(room));
   });
