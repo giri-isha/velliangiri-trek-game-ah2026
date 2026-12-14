@@ -59,6 +59,8 @@ def build(sex, mix, hair, skin_pngs, out_name):
     for race, w in mix.items():
         idx, d = load_target(f'{D}/targets/macrodetails/{race}-{sex}-young.target')
         V[idx] += w * d
+    # MakeHuman centres the body on the hips: stand it on the ground instead, soles at y = 0
+    V[:, 1] -= min(V[i][1] for f in base_f if f[2] == 'body' for i in f[0])
 
     # Skeleton: every bone points straight along the world axes at rest, so a bone's rotation is its world turn
     joint = {n: V[ids].mean(0) for n, ids in skel['joints'].items()}
