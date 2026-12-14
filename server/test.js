@@ -20,7 +20,7 @@ assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the st
 assert.equal(a.markers.length, 6);
 
 // Directions: from the start of the trail, the route always leads to the top, on open, crowded and big hills alike
-for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 102, h: 69, rocks: 0.05, ledgeGap: 4, groves: 0 }]]) {
+for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 74, h: 50, rocks: 0.05, ledgeGap: 4, groves: 0 }]]) {
   const m = generateMap(seed, opts), route = routeFrom(m, routeField(m), m.spawn.x, m.spawn.y, 1e4);
   const end = route.at(-1);
   assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);
@@ -59,7 +59,7 @@ try {
   const started = once(mate, 'game:start');
   assert.equal((await sky.emitWithAck('game:start')).ok, true);
   const { map, total, hill } = await started;
-  assert.deepEqual([hill, total, map.w], [0, 2, 66]);
+  assert.deepEqual([hill, total, map.w], [0, 2, 48]);
 
   // A question stone opens only when you stand at it, and each trekker answers it once
   const stone = map.quizSpots[0];

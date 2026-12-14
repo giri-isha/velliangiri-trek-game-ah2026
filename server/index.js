@@ -15,19 +15,19 @@ const io = new Server(httpServer);
 
 // The seven hills of Velliangiri, in the order they are climbed. Each has its own obstacle.
 const HILLS = [
-  { name: 'Vellai Vinayagar Hill', w: 66, h: 48, pilgrims: 2, seconds: 320, mistEvery: 999, herdEvery: 999,
+  { name: 'Vellai Vinayagar Hill', w: 48, h: 35, pilgrims: 2, seconds: 320, mistEvery: 999, herdEvery: 999,
     intro: 'The steep climb begins. Rock ledges bar the slope, and a lamp marks each way through. Two of your group went ahead and strayed. Find them on the way.' },
-  { name: 'Pambatti Sunai Hill', w: 72, h: 51, pilgrims: 3, seconds: 360, mistEvery: 999, herdEvery: 45, slick: 20, pools: 4,
+  { name: 'Pambatti Sunai Hill', w: 52, h: 37, pilgrims: 3, seconds: 360, mistEvery: 999, herdEvery: 45, slick: 20, pools: 4,
     intro: 'Past the spring of Pambatti Sunai lies Vazhuku Paarai, the slippery rock. On wet rock you slide the way you were going until something stops you.' },
-  { name: 'Kai Thatti Sunai Hill', w: 78, h: 54, pilgrims: 3, seconds: 390, mistEvery: 90, herdEvery: 60, streamW: 4, pools: 16, ledgeGap: 5,
+  { name: 'Kai Thatti Sunai Hill', w: 56, h: 39, pilgrims: 3, seconds: 390, mistEvery: 90, herdEvery: 60, streamW: 4, pools: 16, ledgeGap: 5,
     intro: 'Uneven stone steps, and spring water everywhere. The stream runs wide here: cross on the stepping stones, and walk round the pools.' },
-  { name: 'Ottar Samadhi Hill', w: 84, h: 57, pilgrims: 4, seconds: 420, mistEvery: 120, herdEvery: 14, rocks: 0.13,
+  { name: 'Ottar Samadhi Hill', w: 60, h: 41, pilgrims: 4, seconds: 420, mistEvery: 120, herdEvery: 14, rocks: 0.13,
     intro: 'Stone steps choked with boulders. Thread your way between the rocks, and stand still when the elephants cross.' },
-  { name: 'Bheeman Kali Urundai Hill', w: 90, h: 60, pilgrims: 4, seconds: 450, mist0: 1, mistEvery: 70, herdEvery: 30, ledgeGap: 0, domes: 36,
+  { name: 'Bheeman Kali Urundai Hill', w: 65, h: 43, pilgrims: 4, seconds: 450, mist0: 1, mistEvery: 70, herdEvery: 30, ledgeGap: 0, domes: 36,
     intro: 'A flatter stretch, named for a great rounded rock. No ledges and no lamps here: only huge boulders looming out of the mist. Nobody walks alone.' },
-  { name: 'Aandi Sunai Hill', w: 96, h: 63, pilgrims: 5, seconds: 480, mistEvery: 100, herdEvery: 30, groves: 0.25, pools: 7, wind: 2.2,
+  { name: 'Aandi Sunai Hill', w: 70, h: 46, pilgrims: 5, seconds: 480, mistEvery: 100, herdEvery: 30, groves: 0.25, pools: 7, wind: 2.2,
     intro: 'The trail leaves the trees and runs on towards the spring of Aandi Sunai. In the open the wind comes in gusts and pushes you back.' },
-  { name: 'Velliangiri Summit', w: 102, h: 69, pilgrims: 5, seconds: 540, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2, groves: 0,
+  { name: 'Velliangiri Summit', w: 74, h: 50, pilgrims: 5, seconds: 540, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2, groves: 0,
     intro: 'The last and steepest ascent, ledge upon ledge, in mist and wind. One light burns at the summit. Arrive together.' },
 ];
 const PILGRIM_SPEED = Number(process.env.PILGRIM_SPEED) || 3.4; // tiles/s

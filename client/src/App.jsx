@@ -3,6 +3,7 @@ import { socket } from './socket';
 import Story from './Story';
 import Lobby from './Lobby';
 import Game from './Game';
+import { assetsReady } from './assets';
 
 export default function App() {
   const [story, setStory] = useState(true);
@@ -10,7 +11,9 @@ export default function App() {
   const [game, setGame] = useState(null);
   const [result, setResult] = useState(null);
   const [board, setBoard] = useState([]);
+  const [ready, setReady] = useState(false); // the hill's textures and models
 
+  useEffect(() => { assetsReady.then(() => setReady(true), () => setReady('failed')); }, []);
   useEffect(() => {
     const onState = (s) => setLobby(s);
     const onStart = (g) => { setResult(null); setGame(g); };
@@ -31,6 +34,9 @@ export default function App() {
     };
   }, []);
 
+  if (game && ready !== true) {
+    return <div className="loading">{ready ? 'The hill could not be loaded. Refresh the page to try again.' : 'Lighting the lamps…'}</div>;
+  }
   if (game) {
     return <Game game={game} isHost={lobby?.hostId === socket.id} kul={lobby?.kul} result={result} board={board}
       onExit={() => { setGame(null); setResult(null); }} />;

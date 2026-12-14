@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { A, LITE } from './assets';
 import { socket } from './socket';
 import { sfx, startAmbient, toggleMute } from './sound';
 import {
-  hash, buildHill, makePerson, animatePerson, makeElephant, animateElephant, makeLamp, makeShrine, glow, nameTag,
-  companionLook, MY_LOOK, MATE_LOOK,
+  hash, buildHill, makePerson, animatePerson, makeElephant, animateElephant, makeLamp, makeShrine, glow, glowTex, nameTag,
+  companionLook, MY_LOOK, MATE_LOOK, WIND,
 } from './models';
 import End from './End';
 import Help from './Help';
@@ -46,7 +52,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   const [hud, setHud] = useState({ found: 0, timeLeft: game.seconds, mist: 0 });
   const [toast, setToast] = useState(null);
   const [muted, setMuted] = useState(false);
-  const [pov, setPov] = useState(false);
+  const [pov, setPov] = useState(true); // first person to begin with; V or the button switches to the view from above
   const povRef = useRef(false);
   povRef.current = pov;
   const [bigMap, setBigMap] = useState(false); // clicked open: the whole hill, large
@@ -78,19 +84,37 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     spotsDone.current = new Set(); setSpotQ(null); // a new hill, new stones
     const canvas = canvasRef.current;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const sharpest = Math.min(LITE ? 1.5 : 2, window.devicePixelRatio || 1);
+    let sharpness = sharpest; // lowered when frames come too slowly (see loop)
+    renderer.setPixelRatio(sharpness);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.25;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     const scene = new THREE.Scene();
-    scene.background = NIGHT.clone();
+    // The photographed night sky, which also lights the hill faintly (a cool sky glow from above)
+    scene.background = A.sky; // already graded for night (see public/assets/README.md)
+    scene.environment = A.env; scene.environmentIntensity = 0.18;
     scene.fog = new THREE.FogExp2(NIGHT.clone(), 0.05);
     const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 160);
     const sky = new THREE.HemisphereLight('#8ea2e6', '#16241a', 0.85); // moonlit night
     const moon = new THREE.DirectionalLight('#a9bcff', 0.55);
     moon.position.set(-0.5, 1, -0.3);
     scene.add(sky, moon);
+    // Flames and lanterns bleed light into the dark around them
+    const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.8, 0.6, 2);
+    composer.addPass(new RenderPass(scene, camera));
+    // Soft shadow in every crevice and under every rock (laptops only: too slow for phones)
+    const gtao = LITE ? null : new GTAOPass(scene, camera, 1, 1);
+    if (gtao) { gtao.blendIntensity = 0.9; composer.addPass(gtao); }
+    composer.addPass(bloom); composer.addPass(new OutputPass());
+    // The moon, in the sky where the moonlight comes from, carried along with the camera so it stays far away
+    const heavens = new THREE.Group();
+    const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(3.2, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff8e6').multiplyScalar(1.6), fog: false, transparent: true }));
+    moonDisc.position.copy(moon.position).normalize().multiplyScalar(130); moonDisc.lookAt(0, 0, 0);
+    const moonHalo = glow('#7d95e0', 40); moonHalo.material.fog = false; moonHalo.material.opacity = 0.35; moonHalo.position.copy(moonDisc.position);
+    heavens.add(moonHalo, moonDisc); scene.add(heavens);
 
     const summit = hill === HILLS - 1;
     const world = buildHill(map, { rocky: summit });
@@ -118,14 +142,14 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       const l = new THREE.PointLight('#ffae5a', 22, 11, 1.7); scene.add(l); return l;
     });
     for (const m of map.markers) { // carved stones beside the stepping stones
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.7, 0.16), new THREE.MeshStandardMaterial({ color: '#8f948f', flatShading: true }));
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.7, 0.16), new THREE.MeshStandardMaterial({ color: '#8f948f', roughness: 0.9 }));
       s.position.set(m.x + 0.5, 0.4, m.y + 0.5); s.castShadow = true; scene.add(s);
     }
 
     // Question stones: a small rock with a blue light hovering over it, until you have answered its question
     const spots = map.quizSpots.map((q) => {
       const g = new THREE.Group(), orb = glow('#9fe8ff', 1.5);
-      const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 0), new THREE.MeshStandardMaterial({ color: '#7d86a8', flatShading: true }));
+      const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 2), new THREE.MeshStandardMaterial({ color: '#7d86a8', roughness: 0.8 }));
       stone.position.y = 0.3; stone.castShadow = true; orb.position.y = 1.2;
       g.add(stone, orb); g.position.set(q.x, 0, q.y); scene.add(g);
       return { g, orb };
@@ -143,7 +167,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
     const fireflies = new THREE.Points(
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.round(map.w * map.h / 12) * 3), 3)),
-      new THREE.PointsMaterial({ color: '#d2ff8c', size: 0.09, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.PointsMaterial({ color: '#d2ff8c', size: 0.16, map: glowTex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     scene.add(fireflies);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({
@@ -168,7 +192,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     const moved = {}; // per character: when it last moved
     let cry = null, toastId = 0;
     let raf, last = performance.now(), lastSent = 0;
-    let frames = 0, since = performance.now(), lowQuality = false;
+    let frames = 0, since = performance.now(), calm = 0;
     let vis = LIGHT, dawn = 0, yaw = 0, pitch = 0, facing = 0, meMovedAt = 0, dragId = null;
     let slide = { dx: 0, dy: 0 }; // the way you were going when you stepped on wet rock
     const camPos = new THREE.Vector3(me.x, 6.6, me.y + 5.6), camLook = new THREE.Vector3(me.x, 1, me.y);
@@ -217,6 +241,8 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     const onPointerUp = (e) => { if (e.pointerId === dragId) dragId = null; };
     const resize = () => {
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(window.innerWidth, window.innerHeight);
+      gtao?.setSize(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
     };
@@ -290,11 +316,14 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
       // Sky, mist and first light
       scene.fog.color.copy(NIGHT).lerp(MIST, s.mist / 3).lerp(DAWN, dawn);
-      scene.background.copy(scene.fog.color);
+      // At first light the night photograph gives way to the dawn colour
+      scene.background = dawn > 0.02 ? scene.fog.color : A.sky; scene.backgroundIntensity = 1 - s.mist * 0.2;
+      scene.environmentIntensity = 0.18 + dawn * 0.9; WIND.value = t;
       scene.fog.density = (0.045 + s.mist * 0.03) * (1 - dawn * 0.75);
       sky.intensity = 0.85 + dawn * 2; moon.intensity = 0.55 + dawn * 1.2;
       moon.color.set('#a9bcff').lerp(DAWN, dawn);
       sun.visible = dawn > 0.01; sun.position.y = -10 + dawn * 24;
+      heavens.position.copy(camera.position); moonDisc.material.opacity = 1 - dawn; moonHalo.material.opacity = (1 - dawn) * 0.35;
 
       // Me and my lantern
       meModel.position.set(me.x, 0.1, me.y);
@@ -323,7 +352,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         if (p.state === 'home') { drop(key); continue; }
         live.add(key);
         const a = actor(key, () => {
-          const model = makePerson(companionLook(p.look ?? p.id), { staff: p.id % 2 === 0, seed: p.id }), beacon = glow('#ff8f3a', 2.4);
+          const model = makePerson(companionLook(p.look ?? p.id), { seed: p.id }), beacon = glow('#ff8f3a', 2.4);
           model.position.set(p.x, 0.1, p.y); scene.add(model, beacon);
           return { model, beacon, extra: [beacon] };
         });
@@ -455,7 +484,8 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         world.fade(me.x, me.y, dt);
         if (mouseLook()) document.exitPointerLock();
       }
-      renderer.render(scene, camera);
+      world.cull(camera.position.x, camera.position.z, Math.min(160, 2.6 / scene.fog.density)); // beyond this the fog hides everything
+      composer.render();
     };
 
     const loop = (now) => {
@@ -463,16 +493,23 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       last = now;
       move(dt, now);
       draw(now, dt);
-      // ponytail: one quality step. A slow device loses lantern shadows and sharpness; add more steps if phones still struggle
+      // Keep it smooth: each second, if frames came too slowly, first drop the ambient occlusion, then draw fewer
+      // pixels and let the browser scale the picture up. Sharpness creeps back after a few calm seconds.
       frames++;
-      if (now - since > 3000) {
+      if (now - since > 1000) {
         const fps = frames / ((now - since) / 1000);
         canvas.dataset.fps = fps.toFixed(0);
-        if (fps < 40 && !lowQuality) { lowQuality = true; renderer.setPixelRatio(1); lantern.castShadow = false; resize(); }
+        const was = sharpness;
+        if (now - since > 2000) {} // the tab was hidden or the page stalled: not a fair measure
+        else if (fps < 50 && gtao?.enabled) gtao.enabled = false;
+        else if (fps < 50) { sharpness = Math.max(0.5, sharpness * Math.max(0.7, fps / 58)); calm = 0; }
+        else if (fps >= 57 && sharpness < sharpest && ++calm >= 5) { sharpness = Math.min(sharpest, sharpness * 1.1); calm = 0; }
+        if (sharpness !== was) { renderer.setPixelRatio(sharpness); resize(); }
         frames = 0; since = now;
       }
       raf = requestAnimationFrame(loop);
     };
+    renderer.compile(scene, camera); // build every shader now, not mid-walk the first time something comes into view
     raf = requestAnimationFrame(loop);
 
     return () => {
@@ -489,6 +526,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       window.removeEventListener('pointerup', onPointerUp);
       if (mouseLook()) document.exitPointerLock();
       scene.traverse((o) => { o.geometry?.dispose(); [o.material].flat().forEach((m) => m?.dispose()); });
+      composer.dispose();
       renderer.dispose();
     };
   }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -496,6 +534,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" />
+      <div className="vignette" aria-hidden="true" />
       <div className={`minimap ${bigMap ? 'big' : ''}`}>
         <button type="button" className="map-btn" title={bigMap ? 'Click to close the map' : 'Click to see the whole hill'}
           onClick={(e) => { setBigMap(!bigMap); e.currentTarget.blur(); }}>
