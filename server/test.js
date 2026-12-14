@@ -156,5 +156,5 @@ try {
 } finally {
   clearTimeout(timeout);
   server.kill();
-  fs.rmSync(PROGRESS_FILE, { force: true });
+  fs.rmSync(PROGRESS_FILE, { force: true }); fs.rmSync(PROGRESS_FILE.replace('.json', '-leaderboard.json'), { force: true });
 }

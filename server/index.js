@@ -40,14 +40,19 @@ const TICK_MS = 1000 / 15;
 const BIRDS = ['KITE', 'HAWK', 'SWAN', 'DOVE', 'WREN', 'IBIS', 'TEAL', 'LARK', 'MYNA', 'CROW'];
 const HERD_SPEED = 0.7, HERD_GAP = 2.2, HERD_SIZE = 4; // tiles/s, tiles between elephants
 const rooms = new Map();
-const leaderboard = []; // ponytail: top 10 in memory, resets on restart; use a hosted DB if it must persist
 // User ID → that trekker's record: the highest hill they may start from, and their points for the admin page.
-// Kept in a JSON file so it outlives a restart.
-// ponytail: one file, rewritten whole on change; on Railway mount a volume and point PROGRESS_FILE at it, or it resets on redeploy
-const PROGRESS_FILE = process.env.PROGRESS_FILE || path.join(__dirname, 'progress.json');
+// Kept in JSON files so they outlive a restart. A redeploy wipes the app's own disk: on Railway attach a volume
+// (it sets RAILWAY_VOLUME_MOUNT_PATH) and the files go there, or point PROGRESS_FILE at a lasting disk.
+// ponytail: whole files rewritten on change; a hosted DB if many games run at once
+const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const PROGRESS_FILE = process.env.PROGRESS_FILE || path.join(DATA_DIR, 'progress.json');
+const BOARD_FILE = PROGRESS_FILE.replace(/(\.json)?$/, '-leaderboard.json'); // beside it: progress-leaderboard.json
+const readJson = (file, empty) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return empty; } };
+const leaderboard = readJson(BOARD_FILE, []); // top 10 journeys
+const saveBoard = () => { try { fs.writeFileSync(BOARD_FILE, JSON.stringify(leaderboard)); } catch (e) { console.error(e); } };
 const NEW_STATS = { name: '', kul: '', unlocked: 0, hillsPlayed: 0, hillsClimbed: 0, companionPoints: 0, arrivalPoints: 0, timePoints: 0,
   answers: 0, rightAnswers: 0, quizPoints: 0, bonusPoints: 0, lastSeen: 0 };
-const stats = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8')); } catch { return {}; } })())
+const stats = new Map(Object.entries(readJson(PROGRESS_FILE, {}))
   .map(([uid, s]) => [uid, { ...NEW_STATS, ...(typeof s === 'number' ? { unlocked: s } : s) }])); // a number: the older file, hills only
 const stat = (uid) => stats.get(uid) ?? stats.set(uid, { ...NEW_STATS }).get(uid);
 const saveStats = () => { try { fs.writeFileSync(PROGRESS_FILE, JSON.stringify(Object.fromEntries(stats))); } catch (e) { console.error(e); } };
@@ -73,7 +78,7 @@ function answer(room, q, choice, uid, everyone) {
       io.to(room.code).emit('quiz:bonus', { points: GROUP_BONUS });
     }
     room.score += points; room.quizScore += points;
-    if (room.entry) { room.entry.score = room.score; leaderboard.sort((x, y) => y.score - x.score); io.emit('leaderboard', leaderboard); }
+    if (room.entry) { room.entry.score = room.score; leaderboard.sort((x, y) => y.score - x.score); saveBoard(); io.emit('leaderboard', leaderboard); }
     io.to(room.code).emit('quiz:score', { score: room.score, quizScore: room.quizScore });
   }
   saveStats();
@@ -314,6 +319,7 @@ function endGame(room, arrived) {
   if (!leaderboard.includes(entry)) leaderboard.push(entry);
   leaderboard.sort((a, b) => b.score - a.score);
   leaderboard.length = Math.min(10, leaderboard.length);
+  saveBoard();
   io.emit('leaderboard', leaderboard);
   io.to(room.code).emit('game:over', {
     feathers: g.feathers, total: g.pilgrims.length, arrived, allHome, timeBonus, hillScore, hill, chapter: g.ch.name, last,

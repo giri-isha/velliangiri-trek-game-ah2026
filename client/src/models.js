@@ -80,9 +80,9 @@ const SPEED = 4; // how fast trekkers walk in the game, tiles (metres) a second:
 
 const BODY = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0.1), 1.1);
 // A pilgrim: a MakeHuman body (CC0) in a linen kurta and dhoti, barefoot, a brass lantern in the right hand.
-// look.robe tints the cloth; seed picks man or woman and the skin tone.
-export function makePerson(look, { seed = 0 } = {}) {
-  const src = A.people[seed % 2 ? 'woman' : 'man'], g = new THREE.Group();
+// look.robe tints the cloth; seed picks the skin tone, and man or woman unless woman is given.
+export function makePerson(look, { seed = 0, woman = seed % 2 } = {}) {
+  const src = A.people[woman ? 'woman' : 'man'], g = new THREE.Group();
   const body = cloneSkinned(src.scene);
   body.traverse((o) => {
     if (!o.isMesh) return;

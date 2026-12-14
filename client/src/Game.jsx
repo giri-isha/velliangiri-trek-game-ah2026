@@ -352,7 +352,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         if (p.state === 'home') { drop(key); continue; }
         live.add(key);
         const a = actor(key, () => {
-          const model = makePerson(companionLook(p.look ?? p.id), { seed: p.id }), beacon = glow('#ff8f3a', 2.4);
+          const model = makePerson(companionLook(p.look ?? p.id), { seed: p.id, woman: false }), beacon = glow('#ff8f3a', 2.4);
           model.position.set(p.x, 0.1, p.y); scene.add(model, beacon);
           return { model, beacon, extra: [beacon] };
         });
