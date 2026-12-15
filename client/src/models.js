@@ -1,7 +1,6 @@
 // Everything in the 3D world is built here: the hill from CC0 photo-scanned textures and models (assets.js),
 // the people and lamps from simple shapes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { A, LITE } from './assets';
 
@@ -228,6 +227,7 @@ export function makeShrine() {
 }
 
 const WET = new Set([2, 3]);
+const TREE_HEIGHT = [[4.2, 5.6], [6.5, 8], [3.8, 5]]; // metres, by kind: island tree, jacaranda, small tree
 // The ground layer (GROUND in assets.js) each tile type shows: grass, trail, water, stepping stones, thicket, ledge, wet rock, gate
 const LAYER = [0, 1, 2, 2, 3, 5, 4, 1]; // a gate stands on the trail
 export const WIND = { value: 0 }; // seconds; the game loop moves it on, and grass and leaves sway with it
@@ -294,45 +294,6 @@ function grassClump(blades = 9) {
   return geo;
 }
 
-// A broadleaf tree: a bending trunk with a few limbs, and leaf cards (photographed sprigs) clustered at the limb ends.
-// Returns its wood and its leaves as two geometries, and where its crown is.
-function treeShape(seed) {
-  const r = (n) => hash(seed, n, 700), wood = [], cards = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
-  const limb = (from, dir, len, r0, r1) => {
-    const g = new THREE.CylinderGeometry(r1, r0, len + 0.2, 9, 3, true); // a little longer, so joints overlap without a gap
-    g.translate(0, len / 2 - 0.1, 0); g.applyQuaternion(q.setFromUnitVectors(up, dir)); g.translate(from.x, from.y, from.z);
-    wood.push(g);
-    return from.clone().addScaledVector(dir, len);
-  };
-  const H = 2.4 + r(1) * 1.2, lean = new THREE.Vector3((r(2) - 0.5) * 0.25, 1, (r(3) - 0.5) * 0.25).normalize();
-  const mid = limb(new THREE.Vector3(0, -0.2, 0), lean, H * 0.6, 0.2, 0.15);
-  const top = limb(mid, new THREE.Vector3((r(4) - 0.5) * 0.4, 1, (r(5) - 0.5) * 0.4).normalize(), H * 0.5, 0.15, 0.08);
-  const ends = [top];
-  const n = 4 + Math.floor(r(6) * 3);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.28 + r(10 + i), t = 0.55 + r(20 + i) * 0.4;
-    const from = new THREE.Vector3().lerpVectors(new THREE.Vector3(0, 0, 0), top, t);
-    const dir = new THREE.Vector3(Math.cos(a), 0.55 + r(30 + i) * 0.5, Math.sin(a)).normalize();
-    ends.push(limb(from, dir, 0.8 + r(40 + i) * 0.8, 0.08, 0.025));
-  }
-  const centre = ends.reduce((s, e) => s.add(e), new THREE.Vector3()).divideScalar(ends.length);
-  const e = new THREE.Euler(), turn = new THREE.Matrix4(), card = new THREE.PlaneGeometry(1.1, 1.1);
-  ends.forEach((end, j) => {
-    for (let i = 0; i < (j ? 14 : 22); i++) {
-      const k = j * 40 + i, g = card.clone();
-      g.applyMatrix4(turn.makeRotationFromEuler(e.set((r(100 + k) - 0.5) * 2.4, r(200 + k) * 6.28, (r(300 + k) - 0.5) * 2.4)));
-      const spread = j ? 0.75 : 1.05;
-      g.translate(end.x + (r(400 + k) - 0.5) * 2 * spread, end.y + (r(500 + k) - 0.3) * spread, end.z + (r(600 + k) - 0.5) * 2 * spread);
-      // Normals point out of the crown, so it shades like one rounded mass of leaves instead of flat cards
-      const p = g.attributes.position, nrm = g.attributes.normal, v = new THREE.Vector3();
-      for (let m = 0; m < p.count; m++) { v.fromBufferAttribute(p, m).sub(centre); v.y += 0.6; v.normalize(); nrm.setXYZ(m, v.x, v.y, v.z); }
-      cards.push(g);
-    }
-  });
-  return { wood: mergeGeometries(wood), leaves: mergeGeometries(cards), crownY: centre.y };
-}
-let TREES; // three tree shapes, made once
-const treeShapes = () => (TREES ??= [1, 2, 3].map(treeShape));
 
 // The lie of the land, in metres: the hill rises towards the top (small z), each rock ledge is a step up to the
 // next terrace, and the slope rolls gently from side to side. Everything that stands on the hill is placed with it.
@@ -420,14 +381,15 @@ export function buildHill(map, { rocky = false } = {}) {
   const cull = (x, z, reach) => {
     for (const m of chunks) m.visible = Math.hypot(m.boundingSphere.center.x - x, m.boundingSphere.center.z - z) < reach + m.boundingSphere.radius;
   };
-  const rocks = [[], []], ledges = [], shrubs = [], ferns = [], grass = [], trees = [];
+  const rocks = [[], []], ledges = [[], []], shrubs = [], ferns = [], grass = [], trees = [];
   const roomy = (x, z) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => [0, 4, 6].includes(map.tiles[z + dz]?.[x + dx])));
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const t = map.tiles[z][x], r = (n) => hash(x, z, n), pick = (n) => rocks[r(n) < 0.5 ? 0 : 1];
     if (t === 5) { // a ledge: a rock filling the tile, its ends overlapping its neighbours' so the ledge is one unbroken wall
       // 1 to 1.3 m above the middle of the step (a little more seen from below), sunk 0.3 m so no rock seems to float
       const W = 1.35 + r(20) * 0.15, H = 1.3 + r(23) * 0.3, D = 1 + r(25) * 0.2;
-      ledges.push({ x: x + 0.5, y: -0.3, z: z + 0.5 + (r(22) - 0.5) * 0.1, sx: W, sy: H / A.wall.h, sz: D / A.wall.d, ry: (r(24) - 0.5) * 0.25 + (r(26) < 0.5 ? 0 : Math.PI) });
+      const k = r(27) < 0.5 ? 0 : 1, b = A.walls[k];
+      ledges[k].push({ x: x + 0.5, y: -0.3, z: z + 0.5 + (r(22) - 0.5) * 0.1, sx: W, sy: H / b.h, sz: D / b.d, ry: (r(24) - 0.5) * 0.25 + (r(26) < 0.5 ? 0 : Math.PI) });
       if (r(27) < 0.5) pick(32).push({ x: x + 0.2 + r(28) * 0.6, y: -0.05, z: z + 0.2 + r(29) * 0.6, s: 0.35 + r(30) * 0.2, ry: r(31) * 6 });
     } else if (t === 3) { // stepping stones, flat and wet
       for (let i = 0; i < 3; i++) pick(45 + i).push({ x: x + 0.2 + i * 0.3, y: -0.22, z: z + 0.3 + r(40 + i) * 0.4, sx: 0.36, sy: 0.3, sz: 0.3, ry: r(44 + i) * 6 });
@@ -442,24 +404,25 @@ export function buildHill(map, { rocky = false } = {}) {
       if (map.canopy[z][x] && r(130) < 0.3) ferns.push({ x: x + r(131), y: 0.02, z: z + r(132), s: 0.45 + r(133) * 0.35, ry: r(134) * 6 });
     }
     // Trees stand on open ground only, off the trail and out of narrow places, so a trunk (which you cannot walk through) never shuts a way
-    if (map.canopy[z][x] && (t === 0 || t === 4) && roomy(x, z) && r(100) < 0.5) {
-      trees.push({ x: x + 0.2 + r(102) * 0.6, y: 0, z: z + 0.2 + r(103) * 0.6, s: 0.85 + r(104) * 0.35, ry: r(106) * 6, kind: Math.floor(r(105) * 3), shown: 1, color: c.setHSL(0.2 + r(107) * 0.06, 0.3, 0.7 + r(108) * 0.3).getStyle() });
+    // Photo-scanned trees are big (crowns 4-5 m across), so fewer than tiles: about one in five shaded tiles, fewer on phones
+    if (map.canopy[z][x] && (t === 0 || t === 4) && roomy(x, z) && r(100) < (LITE ? 0.12 : 0.2)) {
+      const kind = r(105) < 0.45 ? 0 : r(105) < 0.6 ? 1 : 2, [lo, hi] = TREE_HEIGHT[kind];
+      trees.push({ x: x + 0.2 + r(102) * 0.6, y: -0.05, z: z + 0.2 + r(103) * 0.6, s: lo + r(104) * (hi - lo), ry: r(106) * 6, kind, shown: 1, color: c.setHSL(0.15 + r(107) * 0.08, 0.15, 0.8 + r(108) * 0.2).getStyle() });
     }
   }
   A.rocks.forEach((m, i) => scatter(m.geo, m.mat, rocks[i]));
-  scatter(A.wall.geo, A.wall.mat, ledges);
+  A.walls.forEach((b, k) => scatter(b.geo, b.mat, ledges[k]));
   scatter(A.shrub.geo, A.shrub.mat, shrubs);
   scatter(A.fern.geo, A.fern.mat, ferns, false);
   scatter(grassClump(LITE ? 6 : 9), sway(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), 0.5), grass, false);
 
-  // Trees: per shape, one mesh of trunks and one of leaves, so the leaves of each tree can be shrunk on their own
-  const bark = new THREE.MeshStandardMaterial({ map: A.bark, normalMap: A.barkN, roughness: 0.95, color: '#c9c0b4' });
-  const leaf = sway(new THREE.MeshStandardMaterial({ map: A.leaves, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.75 }), 0.004);
-  const shapes = treeShapes();
-  shapes.forEach((shape, kind) => {
+  // Trees: per kind, one mesh per part. Each tree remembers its crown parts (branches and leaves), to shrink them on their own
+  A.trees.forEach((parts, kind) => {
     const list = trees.filter((t) => t.kind === kind);
-    scatter(shape.wood, bark, list);
-    scatter(shape.leaves, leaf, list); // last, so each tree's mesh and index are those of its leaves
+    for (const p of parts) {
+      scatter(p.geo, /leaves/.test(p.mat.name) ? sway(p.mat, 0.02) : p.mat, list);
+      if (p.crown) for (const t of list) (t.crowns ??= []).push([t.mesh, t.index]);
+    }
   });
 
   // Tree crowns shrink away near a point (the player), so the overhead camera can see under them
@@ -467,17 +430,17 @@ export function buildHill(map, { rocky = false } = {}) {
   const fade = (px, pz, dt) => {
     for (const t of trees) {
       const d = Math.hypot(t.x - px, t.z - pz - 2.5); // the camera looks from the south, so open up that side
-      const want = Math.max(0.001, Math.min(1, (d - 4) / 2.5));
+      const want = Math.max(0.001, Math.min(1, (d - 5) / 3));
       if (Math.abs(want - t.shown) < 0.005) continue;
       t.shown += (want - t.shown) * Math.min(1, dt * 6);
       // Shrink about the middle of the crown, not the foot of the tree
-      const y = shapes[t.kind].crownY;
+      const y = 0.6; // of the tree's height
       grow.makeTranslation(0, y, 0).multiply(lift.makeScale(t.shown, t.shown, t.shown)).multiply(lift.makeTranslation(0, -y, 0));
-      t.mesh.setMatrixAt(t.index, place(t).multiply(grow));
-      t.mesh.instanceMatrix.needsUpdate = true;
+      const m = place(t).multiply(grow);
+      for (const [mesh, i] of t.crowns) { mesh.setMatrixAt(i, m); mesh.instanceMatrix.needsUpdate = true; }
     }
   };
   // Trunks, for walking into: where each stands and how thick it is at the foot
-  const trunks = trees.map((t) => ({ x: t.x, z: t.z, r: 0.2 * t.s }));
+  const trunks = trees.map((t) => ({ x: t.x, z: t.z, r: 0.045 * t.s }));
   return { group, fade, cull, water, height, trunks };
 }
