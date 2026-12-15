@@ -11,8 +11,8 @@ const HILLS = [
   ['Vellai Vinayagar Hill', 'Rock ledges across the slope, with a lamp at each way through.'],
   ['Pambatti Sunai Hill', 'Vazhuku Paarai, the slippery rock: step on it and you slide the way you were going until something stops you.'],
   ['Kai Thatti Sunai Hill', 'A wide stream and spring pools to walk round, and ledges set closer together.'],
-  ['Ottar Samadhi Hill', 'Thorn scrub everywhere: thickets slow you to half pace.'],
-  ['Bheeman Kali Urundai Hill', 'A flatter stretch with no ledges and no lamps, only open ground in thick mist.'],
+  ['Ottar Samadhi Hill', 'The ledge lamps are out and bamboo gates shut every way through. Find a dark gap, walk up to its lamp to light it, and the gate opens.'],
+  ['Bheeman Kali Urundai Hill', 'Open ground in thick mist. The strayed show only for a moment after someone calls out.'],
   ['Aandi Sunai Hill', 'Open ground with few trees. Gusts of wind push you back down the trail.'],
   ['Velliangiri Summit', 'The steepest climb: ledge upon ledge, in mist and wind, to the one light at the top.'],
 ];

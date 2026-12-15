@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { socket } from './socket';
+import { socket, takeSeat } from './socket';
 import Scene from './Scene';
 import Leaderboard from './Leaderboard';
 import Help from './Help';
@@ -12,7 +12,7 @@ export default function Lobby({ lobby, board, onStory }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  const onAck = (res) => setError(res?.ok ? '' : res?.error || '');
+  const onAck = (res) => { setError(res?.ok ? '' : res?.error || ''); if (res?.code) takeSeat({ code: res.code, name, uid }); };
   const send = (event, data) => { localStorage.setItem('name', name); localStorage.setItem('uid', uid); socket.emit(event, { ...data, name, uid }, onAck); };
 
   if (!lobby) {

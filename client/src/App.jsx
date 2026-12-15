@@ -16,7 +16,8 @@ export default function App() {
   useEffect(() => { assetsReady.then(() => setReady(true), () => setReady('failed')); }, []);
   useEffect(() => {
     const onState = (s) => setLobby(s);
-    const onStart = (g) => { setResult(null); setGame(g); };
+    // The same hill again after a dropped connection: carry on where you were, not from the start
+    const onStart = (g) => setGame((cur) => { if (cur?.map.seed === g.map.seed) return cur; setResult(null); return g; });
     const onOver = (r) => setResult(r);
     const onQuiz = (q) => setResult((r) => r && { ...r, ...q }); // a right answer raised the Kul's score
     socket.on('room:state', onState);

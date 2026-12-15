@@ -42,6 +42,15 @@ function meshes(gltf, size, wide = false) {
   return list;
 }
 
+// A rock stood on end, 1 tall, its base at 0: about twice as tall as wide, so ledges reach above head height without stretching
+function standing(gltf) {
+  const [m] = meshes(gltf, 1, true), geo = m.geo.clone().rotateX(-Math.PI / 2);
+  geo.computeBoundingBox();
+  const b = geo.boundingBox, h = b.max.y - b.min.y;
+  geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2).scale(1 / h, 1 / h, 1 / h);
+  return { geo, mat: m.mat };
+}
+
 export const assetsReady = (async () => {
   const gltf = new GLTFLoader(), glb = (f) => gltf.loadAsync(url(f));
   const [colors, normals, bark, barkN, leaves, sky, env, rock7, rock9, shrub, fern, diya, man, woman] = await Promise.all([
@@ -56,6 +65,7 @@ export const assetsReady = (async () => {
   Object.assign(A, {
     groundColor: stack(colors, true), groundNormal: stack(normals, false), bark, barkN, leaves, sky, env,
     rocks: [rock7, rock9].map((r) => { const l = meshes(r, 1, true); return { ...l[0], h: l.h }; }),
+    ledge: standing(rock7),
     shrub: meshes(shrub, 1)[0], fern: meshes(fern, 1)[0], diya: meshes(diya, 1),
     // People: a scene to clone per person, its walk and idle, and how fast the walk goes (metres a second)
     people: Object.fromEntries([['man', man], ['woman', woman]].map(([k, g]) => [k, { scene: g.scene, animations: g.animations, walkSpeed: g.scene.userData.walkSpeed || 2.5 }])),

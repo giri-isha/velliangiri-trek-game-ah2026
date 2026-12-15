@@ -155,6 +155,20 @@ export function makeLamp(big = false) {
   return g;
 }
 
+// A bamboo gate across a way through a ledge (two tiles wide), shut until its lamp is lit
+export function makeGate() {
+  const g = new THREE.Group(), cane = mat('#d8c08a', { map: A.bark, normalMap: A.barkN, roughness: 0.7 });
+  for (let i = 0; i < 9; i++) { // upright canes, a little uneven
+    const h = 1.9 + Math.sin(i * 2.7) * 0.12, c = part(new THREE.CylinderGeometry(0.045, 0.05, h, 7), cane, -0.92 + i * 0.23, h / 2, 0);
+    c.rotation.z = Math.sin(i * 1.9) * 0.03; g.add(c);
+  }
+  for (const y of [0.45, 1.5]) { // two cross rails, lashed on
+    const rail = part(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 7), cane, 0, y, 0.06); rail.rotation.z = Math.PI / 2; g.add(rail);
+  }
+  g.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+  return g;
+}
+
 // The summit shrine: a Swayambhu lingam under three great rocks, garlanded, with small oil lamps before it
 export function makeShrine() {
   const g = new THREE.Group(), dark = mat('#1f1e22', { roughness: 0.35 });
@@ -189,8 +203,8 @@ export function makeShrine() {
 }
 
 const WET = new Set([2, 3]);
-// The ground layer (GROUND in assets.js) each tile type shows: grass, trail, water, stepping stones, thicket, ledge, wet rock
-const LAYER = [0, 1, 2, 2, 3, 5, 4];
+// The ground layer (GROUND in assets.js) each tile type shows: grass, trail, water, stepping stones, thicket, ledge, wet rock, gate
+const LAYER = [0, 1, 2, 2, 3, 5, 4, 1]; // a gate stands on the trail
 export const WIND = { value: 0 }; // seconds; the game loop moves it on, and grass and leaves sway with it
 
 // Sway in the wind, roots still and tips moving: k is how far, at height 1 in the model's own units
@@ -360,12 +374,12 @@ export function buildHill(map, { rocky = false } = {}) {
   const cull = (x, z, reach) => {
     for (const m of chunks) m.visible = Math.hypot(m.boundingSphere.center.x - x, m.boundingSphere.center.z - z) < reach + m.boundingSphere.radius;
   };
-  const rocks = [[], []], shrubs = [], ferns = [], grass = [], trees = [];
+  const rocks = [[], []], ledges = [], shrubs = [], ferns = [], grass = [], trees = [];
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const t = map.tiles[z][x], r = (n) => hash(x, z, n), pick = (n) => rocks[r(n) < 0.5 ? 0 : 1];
     if (t === 5) { // a ledge: a rock filling the tile, taller than a person so it reads as a wall, sometimes a smaller one beside it
-      const s = 1.15 + r(20) * 0.4, k = r(26) < 0.5 ? 0 : 1;
-      rocks[k].push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.12, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s, sy: (2 + r(23) * 0.5) / A.rocks[k].h, sz: s, ry: r(24) * 6 });
+      const s = 2.2 + r(20) * 0.5; // the rock stood on end: about half as wide as tall, so neighbours close up into a wall
+      ledges.push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.15, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s * (1 + r(23) * 0.25), sy: s, sz: s, ry: r(24) * 6 });
       if (r(27) < 0.5) pick(32).push({ x: x + 0.2 + r(28) * 0.6, y: -0.05, z: z + 0.2 + r(29) * 0.6, s: 0.35 + r(30) * 0.2, ry: r(31) * 6 });
     } else if (t === 3) { // stepping stones, flat and wet
       for (let i = 0; i < 3; i++) pick(45 + i).push({ x: x + 0.2 + i * 0.3, y: -0.22, z: z + 0.3 + r(40 + i) * 0.4, sx: 0.36, sy: 0.3, sz: 0.3, ry: r(44 + i) * 6 });
@@ -379,11 +393,12 @@ export function buildHill(map, { rocky = false } = {}) {
       }
       if (map.canopy[z][x] && r(130) < 0.3) ferns.push({ x: x + r(131), y: 0.02, z: z + r(132), s: 0.45 + r(133) * 0.35, ry: r(134) * 6 });
     }
-    if (map.canopy[z][x] && t !== 2 && t !== 3 && t !== 5 && r(100) < 0.5) {
+    if (map.canopy[z][x] && t !== 2 && t !== 3 && t !== 5 && t !== 7 && r(100) < 0.5) {
       trees.push({ x: x + 0.2 + r(102) * 0.6, y: 0, z: z + 0.2 + r(103) * 0.6, s: 0.85 + r(104) * 0.35, ry: r(106) * 6, kind: Math.floor(r(105) * 3), shown: 1, color: c.setHSL(0.2 + r(107) * 0.06, 0.3, 0.7 + r(108) * 0.3).getStyle() });
     }
   }
   A.rocks.forEach((m, i) => scatter(m.geo, m.mat, rocks[i]));
+  scatter(A.ledge.geo, A.ledge.mat, ledges);
   scatter(A.shrub.geo, A.shrub.mat, shrubs);
   scatter(A.fern.geo, A.fern.mat, ferns, false);
   scatter(grassClump(LITE ? 6 : 9), sway(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), 0.5), grass, false);

@@ -9,7 +9,7 @@ import { A, LITE } from './assets';
 import { socket } from './socket';
 import { sfx, startAmbient, toggleMute } from './sound';
 import {
-  hash, buildHill, makePerson, animatePerson, makeLamp, makeShrine, glow, glowTex, nameTag,
+  hash, buildHill, makePerson, animatePerson, makeLamp, makeGate, makeShrine, glow, glowTex, nameTag,
   companionLook, MY_LOOK, MATE_LOOK, WIND,
 } from './models';
 import End from './End';
@@ -27,7 +27,7 @@ const ANSWER_MS = 5000; // after anyone calls out, every strayed companion shows
 const LAMP_LIGHTS = 6; // real lights shared among the nearest lamps
 const HILLS = 7;
 const MAP_R = 15; // round map: tiles from you to its rim
-const MAP_COLORS = ['#1f3b27', '#8a7351', '#2c5c9c', '#a8d4ff', '#163020', '#55545c', '#4f6b78']; // by tile type; stepping stones stand out
+const MAP_COLORS = ['#1f3b27', '#8a7351', '#2c5c9c', '#a8d4ff', '#163020', '#55545c', '#4f6b78', '#55545c']; // by tile type; stepping stones stand out, a shut gate looks like the ledge
 const THICKET = 4, SLICK = 6;
 const NIGHT = new THREE.Color('#060a1a'), MIST = new THREE.Color('#1b2236'), DAWN = new THREE.Color('#e7a274');
 
@@ -122,6 +122,15 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
 
     // Lamps at the ways through the ledges, and at the top a tall lamp, or on the summit the shrine
     const lamps = map.lamps.map((l) => { const m = makeLamp(); m.position.set(l.x, 0.1, l.y); scene.add(m); return m; });
+    // On some hills the lamps are out and a gate shuts each way through, until a trekker lights the lamp (the server says when)
+    const lit = map.lamps.map((l) => l.lit !== false);
+    const gates = map.lamps.map((l, i) => { if (lit[i]) return null; const m = makeGate(); m.position.set(l.x, 0.1, l.y - 0.4); scene.add(m); return m; });
+    const openGate = (i) => {
+      lit[i] = true; scene.remove(gates[i]);
+      const l = map.lamps[i], x = Math.floor(l.x), y = Math.floor(l.y);
+      map.tiles[y][x - 1] = map.tiles[y][x] = 1; // trail
+      tg.fillStyle = MAP_COLORS[1]; tg.fillRect(x - 1, y, 2, 1);
+    };
     const top = summit ? makeShrine() : makeLamp(true);
     top.position.set(map.goal.x, 0.1, map.goal.y - (summit ? 0.6 : 0)); scene.add(top);
     if (summit) for (let i = 0; i <= 4; i++) { // a half ring of small lamps on the path side of the shrine
@@ -184,7 +193,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     mg.imageSmoothingEnabled = false;
 
     let state = { players: [], pilgrims: [], timeLeft: game.seconds, mist: 0 };
-    const me = { ...map.spawn };
+    const me = { ...(game.you ?? map.spawn) }; // back after a dropped connection: where you were
     if (import.meta.env.DEV) window.me = me; // lets a dev-server test script move you, like window.socket
     const keys = {};
     const seen = {}; // last known state of each companion
@@ -208,6 +217,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         seen[p.id] = p.state;
       }
       if (s.mist > state.mist) { sfx.mist(); say('The mist thickens. Stay close to each other.'); }
+      s.lit?.forEach((on, i) => { if (on && !lit[i]) { openGate(i); sfx.pickup(); say('A lamp is lit, and its gate swings open.'); } });
       state = s;
       // Only re-render React when the HUD numbers actually change
       setHud((h) => (h.found === found && h.timeLeft === s.timeLeft && h.mist === s.mist
@@ -340,7 +350,9 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         a.light.position.set(a.model.position.x, 1.2, a.model.position.z);
         a.tag.position.set(a.model.position.x, 2.15, a.model.position.z);
       }
-      // Companions: the strayed stand looking about, their lantern showing faintly through the dark
+      // Companions: the strayed stand looking about, their lantern showing faintly through the dark.
+      // In the hidden hill's mist they only show for a moment after someone calls out.
+      const heard = !!cry && now - cry.at < ANSWER_MS;
       for (const p of s.pilgrims) {
         const key = 'g' + p.id;
         if (p.state === 'home') { drop(key); continue; }
@@ -354,16 +366,20 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         if (lost) a.model.rotation.y += Math.sin(t * 0.7 + p.id) * dt * 0.8;
         animatePerson(a.model, t + p.id, walking, !lost);
         a.beacon.position.set(a.model.position.x, 1.3, a.model.position.z);
-        a.beacon.visible = lost && Math.hypot(p.x - me.x, p.y - me.y) < HEARING;
+        a.beacon.visible = lost && (game.hidden ? heard : Math.hypot(p.x - me.x, p.y - me.y) < HEARING);
         a.beacon.scale.setScalar(2.2 + Math.sin(t * 2.4 + p.id) * 0.7);
       }
       for (const key of Object.keys(actors)) if (!live.has(key)) drop(key);
 
       // Lamps: every flame flickers, and the nearest few cast real light
-      lamps.forEach((m, i) => { m.userData.halo.scale.setScalar(3.2 * (1 + Math.sin(t * 8 + i) * 0.06)); m.userData.flame.scale.y = 1 + Math.sin(t * 11 + i * 2) * 0.15; });
+      lamps.forEach((m, i) => {
+        m.userData.halo.visible = m.userData.flame.visible = lit[i];
+        m.userData.halo.scale.setScalar(3.2 * (1 + Math.sin(t * 8 + i) * 0.06)); m.userData.flame.scale.y = 1 + Math.sin(t * 11 + i * 2) * 0.15;
+      });
       top.userData.halo.scale.setScalar(4 * flicker); topLight.intensity = 60 * flicker;
       if (top.userData.beam) top.userData.beam.material.opacity = 0.2 * (1 - dawn); // gone by sunrise
-      [...map.lamps].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))
+      for (const l of lampLights) l.intensity = 0;
+      map.lamps.filter((l, i) => lit[i]).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))
         .slice(0, lampLights.length).forEach((l, i) => { lampLights[i].position.set(l.x, 2.2, l.y); lampLights[i].intensity = 22 * flicker; });
 
       // Fireflies drift about the hill
@@ -428,7 +444,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         mg.restore();
       }
       // Lamps: the ways through the ledges
-      for (const l of map.lamps) { const p = at(l.x, l.y); if (!p.off) { dot(p, 5, 'rgba(255, 174, 90, 0.3)'); dot(p, 2.6, '#ffae5a'); } }
+      map.lamps.forEach((l, i) => { const p = at(l.x, l.y); if (lit[i] && !p.off) { dot(p, 5, 'rgba(255, 174, 90, 0.3)'); dot(p, 2.6, '#ffae5a'); } });
       map.quizSpots.forEach((q, i) => { const p = at(q.x, q.y); if (!p.off && !spotsDone.current.has(i)) { dot(p, 5.5, 'rgba(159, 232, 255, 0.3)'); dot(p, 3, '#9fe8ff'); } });
       for (const m of mates) { const p = at(m.x, m.y); if (!p.off) { dot(p, 4, '#050814'); dot(p, 3, '#9fc3ff'); } }
       // Companions: those walking with the group, and the strayed, who are the task
@@ -436,7 +452,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         if (pg.state === 'home') continue;
         const p = at(pg.x, pg.y);
         if (pg.state === 'following') { if (!p.off) dot(p, 2.4, '#ff8f3a'); continue; }
-        if (Math.hypot(pg.x - me.x, pg.y - me.y) > HEARING && !(cry && now - cry.at < ANSWER_MS)) continue; // still to be found
+        if (!heard && (game.hidden || Math.hypot(pg.x - me.x, pg.y - me.y) > HEARING)) continue; // still to be found
         mg.strokeStyle = `rgba(255, 143, 58, ${0.9 - pulse * 0.6})`; mg.lineWidth = 2 * u;
         mg.beginPath(); mg.arc(p.x, p.y, (5 + pulse * 5) * u, 0, 7); mg.stroke();
         dot(p, 4.6, '#050814'); dot(p, 3.6, '#ff8f3a');

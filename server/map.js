@@ -1,4 +1,4 @@
-export const TILE = { GRASS: 0, PATH: 1, WATER: 2, FORD: 3, THICKET: 4, ROCK: 5, SLICK: 6 };
+export const TILE = { GRASS: 0, PATH: 1, WATER: 2, FORD: 3, THICKET: 4, ROCK: 5, SLICK: 6, GATE: 7 };
 
 // Small seeded random so a map can be replayed from its seed
 function mulberry32(seed) {
@@ -17,7 +17,7 @@ export function generateMap(seed = Date.now(), opts) {
 
 function build(seed, {
   w: W = 60, h: H = 40, pilgrims: PILGRIMS = 8, thickets = 0.07,
-  streamW = 2, ledgeGap = 6, pools = 0, slick = 0, groves: GROVES = 1, quizSpots: SPOTS = 3,
+  streamW = 2, ledgeGap = 6, pools = 0, slick = 0, gates = false, groves: GROVES = 1, quizSpots: SPOTS = 3,
 } = {}) {
   const rand = mulberry32(seed);
   const grid = (v) => Array.from({ length: H }, () => Array(W).fill(v));
@@ -54,12 +54,13 @@ function build(seed, {
   }
 
   // Rock ledges across the slope. Each has one way up on either side of the stream, marked by a lamp.
+  // gates: the lamps are out and each way is shut by a gate, until a trekker walks up and lights its lamp
   for (let y = 7; ledgeGap && y < H - 12; y += ledgeGap) {
     for (let x = 0; x < W; x++) if (tiles[y][x] === TILE.GRASS) tiles[y][x] = TILE.ROCK;
     const s = streamX[y];
     for (const gx of [2 + Math.floor(rand() * (s - 6)), s + streamW + 2 + Math.floor(rand() * (W - s - streamW - 6))]) {
-      tiles[y][gx] = tiles[y][gx + 1] = TILE.PATH;
-      lamps.push({ x: gx + 1, y: y + 0.5 });
+      tiles[y][gx] = tiles[y][gx + 1] = gates ? TILE.GATE : TILE.PATH;
+      lamps.push({ x: gx + 1, y: y + 0.5, lit: !gates });
     }
   }
   // The top of the hill: a clearing on the far side of the stream
