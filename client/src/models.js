@@ -1,7 +1,6 @@
 // Everything in the 3D world is built here: the hill from CC0 photo-scanned textures and models (assets.js),
-// the people, elephants and lamps from simple shapes.
+// the people and lamps from simple shapes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { A, LITE } from './assets';
 
@@ -55,6 +54,26 @@ export const glowTex = (() => {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 })();
+// A soft, lumpy patch of mist: overlapping faint blobs, fading out at the edge
+export const mistTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 26; i++) {
+    const a = hash(i, 1, 900) * 6.28, d = hash(i, 2, 901) * 34, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d * 0.6, r = 14 + hash(i, 3, 902) * 22;
+    const b = g.createRadialGradient(x, y, 0, x, y, r);
+    b.addColorStop(0, 'rgba(255,255,255,0.22)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = b; g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(c);
+})();
+// Light falling from a flame: bright at the top, fading to nothing towards the ground (v runs up the cone)
+const coneTex = (() => {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const g = c.getContext('2d'), r = g.createLinearGradient(0, 64, 0, 0);
+  r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(1, 'rgba(255,255,255,1)');
+  g.fillStyle = r; g.fillRect(0, 0, 4, 64);
+  return new THREE.CanvasTexture(c);
+})();
 export function glow(color, size, fog = false) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, fog }));
   s.scale.setScalar(size);
@@ -80,9 +99,9 @@ const SPEED = 4; // how fast trekkers walk in the game, tiles (metres) a second:
 
 const BODY = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0.1), 1.1);
 // A pilgrim: a MakeHuman body (CC0) in a linen kurta and dhoti, barefoot, a brass lantern in the right hand.
-// look.robe tints the cloth; seed picks man or woman and the skin tone.
-export function makePerson(look, { seed = 0 } = {}) {
-  const src = A.people[seed % 2 ? 'woman' : 'man'], g = new THREE.Group();
+// look.robe tints the cloth; seed picks the skin tone, and man or woman unless woman is given.
+export function makePerson(look, { seed = 0, woman = seed % 2 } = {}) {
+  const src = A.people[woman ? 'woman' : 'man'], g = new THREE.Group();
   const body = cloneSkinned(src.scene);
   body.traverse((o) => {
     if (!o.isMesh) return;
@@ -118,31 +137,6 @@ export function animatePerson(g, phase, moving, lit = true) {
   u.halo.visible = lit;
 }
 
-export function makeElephant(calf) {
-  const g = new THREE.Group(), hide = mat('#6f6a70', { roughness: 1, ...textured('rock', 1.5, 3, 3) }), dark = mat('#5b565c', { roughness: 1, ...textured('rock', 1.5, 2, 2) });
-  const body = part(new THREE.SphereGeometry(1, 14, 10), hide, 0, 1.75); body.scale.set(0.95, 0.9, 1.5);
-  const head = part(new THREE.SphereGeometry(0.62, 12, 10), hide, 0, 2.05, -1.55); head.scale.set(1, 1.1, 0.95);
-  g.add(body, head);
-  const legs = [[-0.55, -0.85], [0.55, -0.85], [-0.55, 0.9], [0.55, 0.9]].map(([x, z]) => {
-    const leg = part(new THREE.CylinderGeometry(0.27, 0.3, 1.2, 8), dark, x, 0.6, z); g.add(leg); return leg;
-  });
-  for (const side of [-1, 1]) {
-    const ear = part(new THREE.SphereGeometry(0.55, 10, 8), dark, side * 0.72, 2.1, -1.3); ear.scale.set(0.16, 1, 0.8); ear.rotation.y = side * 0.5;
-    const tusk = part(new THREE.ConeGeometry(0.06, 0.6, 6), mat('#efe6d2'), side * 0.3, 1.55, -2.05); tusk.rotation.x = -2.0;
-    g.add(ear); if (!calf) g.add(tusk);
-  }
-  const trunk = new THREE.Group(); trunk.position.set(0, 1.95, -2.05);
-  [0.24, 0.2, 0.16, 0.12].forEach((r, i) => trunk.add(part(new THREE.SphereGeometry(r, 8, 6), hide, 0, -i * 0.36, -Math.sin(i * 0.5) * 0.12)));
-  g.add(trunk, part(new THREE.CylinderGeometry(0.03, 0.02, 0.8, 5), dark, 0, 1.6, 1.5));
-  g.scale.setScalar(calf ? 0.5 : 0.85);
-  g.userData = { legs, trunk };
-  return g;
-}
-export function animateElephant(g, phase) {
-  g.userData.legs.forEach((leg, i) => { leg.position.y = 0.6 + Math.max(0, Math.sin(phase * 2.4 + (i % 3) * 2.1)) * 0.12; });
-  g.userData.trunk.rotation.x = Math.sin(phase * 1.2) * 0.2;
-}
-
 // The brass diya lantern model, size tall, its flame drawn with flameMat (so each can flicker and go out on its own)
 export function diya(size, flameMat) {
   const g = new THREE.Group();
@@ -165,7 +159,12 @@ export function makeLamp(big = false) {
   const lamp = diya(0.5, new THREE.MeshBasicMaterial({ color: FIRE, fog: false })); lamp.position.y = 1.78;
   const flame = lamp.userData.flame;
   const halo = glow('#ffab4a', 3.2); halo.position.y = 1.98;
-  g.add(lamp, halo);
+  // The flame's light seen in the air, spreading down to the ground (strongest in mist: see the game loop)
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 1.5, 1.9, 24, 1, true), new THREE.MeshBasicMaterial({
+    color: '#ffb768', alphaMap: coneTex, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  cone.position.y = 0.95;
+  g.add(lamp, halo, cone);
   if (big) {
     g.scale.setScalar(2.2);
     // A column of light standing over the top of the hill, seen from anywhere on it
@@ -176,7 +175,21 @@ export function makeLamp(big = false) {
     g.add(beam);
     g.userData.beam = beam;
   }
-  Object.assign(g.userData, { flame, halo });
+  Object.assign(g.userData, { flame, halo, cone });
+  return g;
+}
+
+// A bamboo gate across a way through a ledge (two tiles wide), shut until its lamp is lit
+export function makeGate() {
+  const g = new THREE.Group(), cane = mat('#d8c08a', { map: A.bark, normalMap: A.barkN, roughness: 0.7 });
+  for (let i = 0; i < 9; i++) { // upright canes, a little uneven
+    const h = 1.9 + Math.sin(i * 2.7) * 0.12, c = part(new THREE.CylinderGeometry(0.045, 0.05, h, 7), cane, -0.92 + i * 0.23, h / 2, 0);
+    c.rotation.z = Math.sin(i * 1.9) * 0.03; g.add(c);
+  }
+  for (const y of [0.45, 1.5]) { // two cross rails, lashed on
+    const rail = part(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 7), cane, 0, y, 0.06); rail.rotation.z = Math.PI / 2; g.add(rail);
+  }
+  g.traverse((o) => { o.castShadow = o.receiveShadow = true; });
   return g;
 }
 
@@ -214,8 +227,9 @@ export function makeShrine() {
 }
 
 const WET = new Set([2, 3]);
-// The ground layer (GROUND in assets.js) each tile type shows: grass, trail, water, stepping stones, thicket, ledge, wet rock
-const LAYER = [0, 1, 2, 2, 3, 5, 4];
+const TREE_HEIGHT = [[4.2, 5.6], [6.5, 8], [3.8, 5]]; // metres, by kind: island tree, jacaranda, small tree
+// The ground layer (GROUND in assets.js) each tile type shows: grass, trail, water, stepping stones, thicket, ledge, wet rock, gate
+const LAYER = [0, 1, 2, 2, 3, 5, 4, 1]; // a gate stands on the trail
 export const WIND = { value: 0 }; // seconds; the game loop moves it on, and grass and leaves sway with it
 
 // Sway in the wind, roots still and tips moving: k is how far, at height 1 in the model's own units
@@ -280,50 +294,27 @@ function grassClump(blades = 9) {
   return geo;
 }
 
-// A broadleaf tree: a bending trunk with a few limbs, and leaf cards (photographed sprigs) clustered at the limb ends.
-// Returns its wood and its leaves as two geometries, and where its crown is.
-function treeShape(seed) {
-  const r = (n) => hash(seed, n, 700), wood = [], cards = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
-  const limb = (from, dir, len, r0, r1) => {
-    const g = new THREE.CylinderGeometry(r1, r0, len + 0.2, 9, 3, true); // a little longer, so joints overlap without a gap
-    g.translate(0, len / 2 - 0.1, 0); g.applyQuaternion(q.setFromUnitVectors(up, dir)); g.translate(from.x, from.y, from.z);
-    wood.push(g);
-    return from.clone().addScaledVector(dir, len);
+
+// The lie of the land, in metres: the hill rises towards the top (small z), each rock ledge is a step up to the
+// next terrace, and the slope rolls gently from side to side. Everything that stands on the hill is placed with it.
+export function terrain(map) {
+  const SLOPE = 0.1, STEP = 0.6, ROLL = 0.7;
+  const ledges = [];
+  map.tiles.forEach((row, y) => { if (row.filter((t) => t === 5 || t === 7).length > map.w / 2) ledges.push(y); });
+  // Height along the climb, sampled at each tile's edge and between; past the map it carries on level
+  const rise = (z) => {
+    z = Math.max(0, Math.min(map.h, z));
+    let y = SLOPE * (map.h - z);
+    for (const l of ledges) { const k = Math.max(0, Math.min(1, l + 1 - z)); y += STEP * k * k * (3 - 2 * k); } // a smooth step across the ledge row
+    return y;
   };
-  const H = 2.4 + r(1) * 1.2, lean = new THREE.Vector3((r(2) - 0.5) * 0.25, 1, (r(3) - 0.5) * 0.25).normalize();
-  const mid = limb(new THREE.Vector3(0, -0.2, 0), lean, H * 0.6, 0.2, 0.15);
-  const top = limb(mid, new THREE.Vector3((r(4) - 0.5) * 0.4, 1, (r(5) - 0.5) * 0.4).normalize(), H * 0.5, 0.15, 0.08);
-  const ends = [top];
-  const n = 4 + Math.floor(r(6) * 3);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.28 + r(10 + i), t = 0.55 + r(20 + i) * 0.4;
-    const from = new THREE.Vector3().lerpVectors(new THREE.Vector3(0, 0, 0), top, t);
-    const dir = new THREE.Vector3(Math.cos(a), 0.55 + r(30 + i) * 0.5, Math.sin(a)).normalize();
-    ends.push(limb(from, dir, 0.8 + r(40 + i) * 0.8, 0.08, 0.025));
-  }
-  const centre = ends.reduce((s, e) => s.add(e), new THREE.Vector3()).divideScalar(ends.length);
-  const e = new THREE.Euler(), turn = new THREE.Matrix4(), card = new THREE.PlaneGeometry(1.1, 1.1);
-  ends.forEach((end, j) => {
-    for (let i = 0; i < (j ? 14 : 22); i++) {
-      const k = j * 40 + i, g = card.clone();
-      g.applyMatrix4(turn.makeRotationFromEuler(e.set((r(100 + k) - 0.5) * 2.4, r(200 + k) * 6.28, (r(300 + k) - 0.5) * 2.4)));
-      const spread = j ? 0.75 : 1.05;
-      g.translate(end.x + (r(400 + k) - 0.5) * 2 * spread, end.y + (r(500 + k) - 0.3) * spread, end.z + (r(600 + k) - 0.5) * 2 * spread);
-      // Normals point out of the crown, so it shades like one rounded mass of leaves instead of flat cards
-      const p = g.attributes.position, nrm = g.attributes.normal, v = new THREE.Vector3();
-      for (let m = 0; m < p.count; m++) { v.fromBufferAttribute(p, m).sub(centre); v.y += 0.6; v.normalize(); nrm.setXYZ(m, v.x, v.y, v.z); }
-      cards.push(g);
-    }
-  });
-  return { wood: mergeGeometries(wood), leaves: mergeGeometries(cards), crownY: centre.y };
+  return (x, z) => rise(z) + (noise(x / 9, z / 9, 77) - 0.5) * ROLL;
 }
-let TREES; // three tree shapes, made once
-const treeShapes = () => (TREES ??= [1, 2, 3].map(treeShape));
 
 // The hill itself: ground, stream, rocks, thickets, grass, ferns and trees. Returns the group, a fade for the tree crowns, and the water.
 // rocky: the summit, bare stone above the forest
 export function buildHill(map, { rocky = false } = {}) {
-  const group = new THREE.Group();
+  const group = new THREE.Group(), height = terrain(map);
   const tile = (x, z) => map.tiles[Math.max(0, Math.min(map.h - 1, Math.floor(z)))][Math.max(0, Math.min(map.w - 1, Math.floor(x)))];
   const shaded = (x, z) => map.canopy[Math.max(0, Math.min(map.h - 1, Math.floor(z)))][Math.max(0, Math.min(map.w - 1, Math.floor(x)))];
 
@@ -335,7 +326,7 @@ export function buildHill(map, { rocky = false } = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), fine = hash(Math.round(x * 2), Math.round(z * 2), 8);
     const exact = [tile(x - 0.01, z - 0.01), tile(x + 0.01, z - 0.01), tile(x - 0.01, z + 0.01), tile(x + 0.01, z + 0.01)];
-    pos.setY(i, exact.some((t) => WET.has(t)) ? -0.42 : noise(x / 2.2, z / 2.2, 9) * 0.22 + fine * 0.05);
+    pos.setY(i, height(x, z) + (exact.some((t) => WET.has(t)) ? -0.42 : noise(x / 2.2, z / 2.2, 9) * 0.22 + fine * 0.05));
     // Blend over a wobbly half tile, so the edges between surfaces are not straight lines
     const jx = (noise(x * 1.3, z * 1.3, 21) - 0.5) * 0.8, jz = (noise(x * 1.3, z * 1.3, 22) - 0.5) * 0.8, w = [0, 0, 0, 0, 0, 0];
     for (const [ax, az] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
@@ -351,16 +342,21 @@ export function buildHill(map, { rocky = false } = {}) {
   geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, groundMaterial());
   ground.receiveShadow = true;
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshStandardMaterial({
+  // Water: a sheet following the land just under the dry ground, so it shows only where the ground dips for the stream and pools
+  const wgeo = new THREE.PlaneGeometry(gw, gh, gw * SUB, gh * SUB);
+  wgeo.rotateX(-Math.PI / 2); wgeo.translate(map.w / 2, 0, map.h / 2);
+  const wpos = wgeo.attributes.position;
+  for (let i = 0; i < wpos.count; i++) wpos.setY(i, height(wpos.getX(i), wpos.getZ(i)) - 0.24);
+  wgeo.computeVertexNormals();
+  const water = new THREE.Mesh(wgeo, new THREE.MeshStandardMaterial({
     color: '#0e2026', roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.72,
   }));
-  water.rotation.x = -Math.PI / 2; water.position.set(map.w / 2, -0.24, map.h / 2); // well under the dry ground, so far off it never shows through
   group.add(ground, water);
 
   // Scatter: many copies of one shape
   const dummy = new THREE.Object3D(), c = new THREE.Color();
   const place = (o) => {
-    dummy.position.set(o.x, o.y, o.z); dummy.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
+    dummy.position.set(o.x, o.y + height(o.x, o.z), o.z); dummy.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
     dummy.scale.set(o.sx ?? o.s, o.sy ?? o.s, o.sz ?? o.s); dummy.updateMatrix();
     return dummy.matrix;
   };
@@ -385,19 +381,21 @@ export function buildHill(map, { rocky = false } = {}) {
   const cull = (x, z, reach) => {
     for (const m of chunks) m.visible = Math.hypot(m.boundingSphere.center.x - x, m.boundingSphere.center.z - z) < reach + m.boundingSphere.radius;
   };
-  const rocks = [[], []], shrubs = [], ferns = [], grass = [], trees = [];
+  const rocks = [[], []], ledges = [[], []], shrubs = [], ferns = [], grass = [], trees = [];
+  const roomy = (x, z) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => [0, 4, 6].includes(map.tiles[z + dz]?.[x + dx])));
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const t = map.tiles[z][x], r = (n) => hash(x, z, n), pick = (n) => rocks[r(n) < 0.5 ? 0 : 1];
-    if (t === 5) { // a ledge: a big rock filling the tile, sometimes a smaller one beside it
-      const s = 1.15 + r(20) * 0.4;
-      pick(26).push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.12, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s, sy: s * (0.9 + r(23) * 0.6), sz: s, ry: r(24) * 6 });
+    if (t === 5) { // a ledge: a rock filling the tile, its ends overlapping its neighbours' so the ledge is one unbroken wall
+      // 1 to 1.3 m above the middle of the step (a little more seen from below), sunk 0.3 m so no rock seems to float
+      const W = 1.35 + r(20) * 0.15, H = 1.3 + r(23) * 0.3, D = 1 + r(25) * 0.2;
+      const k = r(27) < 0.5 ? 0 : 1, b = A.walls[k];
+      ledges[k].push({ x: x + 0.5, y: -0.3, z: z + 0.5 + (r(22) - 0.5) * 0.1, sx: W, sy: H / b.h, sz: D / b.d, ry: (r(24) - 0.5) * 0.25 + (r(26) < 0.5 ? 0 : Math.PI) });
       if (r(27) < 0.5) pick(32).push({ x: x + 0.2 + r(28) * 0.6, y: -0.05, z: z + 0.2 + r(29) * 0.6, s: 0.35 + r(30) * 0.2, ry: r(31) * 6 });
     } else if (t === 3) { // stepping stones, flat and wet
       for (let i = 0; i < 3; i++) pick(45 + i).push({ x: x + 0.2 + i * 0.3, y: -0.22, z: z + 0.3 + r(40 + i) * 0.4, sx: 0.36, sy: 0.3, sz: 0.3, ry: r(44 + i) * 6 });
     } else if (t === 4) { // a thicket
       shrubs.push({ x: x + 0.3 + r(54) * 0.4, y: -0.05, z: z + 0.3 + r(58) * 0.4, s: 1.1 + r(50) * 0.5, ry: r(62) * 6, color: c.setHSL(0.25, 0.2, 0.75 + r(66) * 0.25).getStyle() });
-    } else if (t === 0 && rocky && r(120) < 0.12) { // loose stones on the bare summit
-      pick(125).push({ x: x + r(121), y: -0.03, z: z + r(122), s: 0.18 + r(123) * 0.2, ry: r(124) * 6 });
+
     } else if (t === 0) {
       const clumps = (rocky ? 0.6 : 3) * (LITE ? 0.4 : 1);
       for (let i = 0, k = 300; i < Math.floor(clumps + r(299)); i++, k += 5) {
@@ -405,23 +403,26 @@ export function buildHill(map, { rocky = false } = {}) {
       }
       if (map.canopy[z][x] && r(130) < 0.3) ferns.push({ x: x + r(131), y: 0.02, z: z + r(132), s: 0.45 + r(133) * 0.35, ry: r(134) * 6 });
     }
-    if (map.canopy[z][x] && t !== 2 && t !== 3 && t !== 5 && r(100) < 0.5) {
-      trees.push({ x: x + 0.2 + r(102) * 0.6, y: 0, z: z + 0.2 + r(103) * 0.6, s: 0.85 + r(104) * 0.35, ry: r(106) * 6, kind: Math.floor(r(105) * 3), shown: 1, color: c.setHSL(0.2 + r(107) * 0.06, 0.3, 0.7 + r(108) * 0.3).getStyle() });
+    // Trees stand on open ground only, off the trail and out of narrow places, so a trunk (which you cannot walk through) never shuts a way
+    // Photo-scanned trees are big (crowns 4-5 m across), so fewer than tiles: about one in five shaded tiles, fewer on phones
+    if (map.canopy[z][x] && (t === 0 || t === 4) && roomy(x, z) && r(100) < (LITE ? 0.12 : 0.2)) {
+      const kind = r(105) < 0.45 ? 0 : r(105) < 0.6 ? 1 : 2, [lo, hi] = TREE_HEIGHT[kind];
+      trees.push({ x: x + 0.2 + r(102) * 0.6, y: -0.05, z: z + 0.2 + r(103) * 0.6, s: lo + r(104) * (hi - lo), ry: r(106) * 6, kind, shown: 1, color: c.setHSL(0.15 + r(107) * 0.08, 0.15, 0.8 + r(108) * 0.2).getStyle() });
     }
   }
   A.rocks.forEach((m, i) => scatter(m.geo, m.mat, rocks[i]));
+  A.walls.forEach((b, k) => scatter(b.geo, b.mat, ledges[k]));
   scatter(A.shrub.geo, A.shrub.mat, shrubs);
   scatter(A.fern.geo, A.fern.mat, ferns, false);
   scatter(grassClump(LITE ? 6 : 9), sway(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), 0.5), grass, false);
 
-  // Trees: per shape, one mesh of trunks and one of leaves, so the leaves of each tree can be shrunk on their own
-  const bark = new THREE.MeshStandardMaterial({ map: A.bark, normalMap: A.barkN, roughness: 0.95, color: '#c9c0b4' });
-  const leaf = sway(new THREE.MeshStandardMaterial({ map: A.leaves, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.75 }), 0.004);
-  const shapes = treeShapes();
-  shapes.forEach((shape, kind) => {
+  // Trees: per kind, one mesh per part. Each tree remembers its crown parts (branches and leaves), to shrink them on their own
+  A.trees.forEach((parts, kind) => {
     const list = trees.filter((t) => t.kind === kind);
-    scatter(shape.wood, bark, list);
-    scatter(shape.leaves, leaf, list); // last, so each tree's mesh and index are those of its leaves
+    for (const p of parts) {
+      scatter(p.geo, /leaves/.test(p.mat.name) ? sway(p.mat, 0.02) : p.mat, list);
+      if (p.crown) for (const t of list) (t.crowns ??= []).push([t.mesh, t.index]);
+    }
   });
 
   // Tree crowns shrink away near a point (the player), so the overhead camera can see under them
@@ -429,15 +430,17 @@ export function buildHill(map, { rocky = false } = {}) {
   const fade = (px, pz, dt) => {
     for (const t of trees) {
       const d = Math.hypot(t.x - px, t.z - pz - 2.5); // the camera looks from the south, so open up that side
-      const want = Math.max(0.001, Math.min(1, (d - 4) / 2.5));
+      const want = Math.max(0.001, Math.min(1, (d - 5) / 3));
       if (Math.abs(want - t.shown) < 0.005) continue;
       t.shown += (want - t.shown) * Math.min(1, dt * 6);
       // Shrink about the middle of the crown, not the foot of the tree
-      const y = shapes[t.kind].crownY;
+      const y = 0.6; // of the tree's height
       grow.makeTranslation(0, y, 0).multiply(lift.makeScale(t.shown, t.shown, t.shown)).multiply(lift.makeTranslation(0, -y, 0));
-      t.mesh.setMatrixAt(t.index, place(t).multiply(grow));
-      t.mesh.instanceMatrix.needsUpdate = true;
+      const m = place(t).multiply(grow);
+      for (const [mesh, i] of t.crowns) { mesh.setMatrixAt(i, m); mesh.instanceMatrix.needsUpdate = true; }
     }
   };
-  return { group, fade, cull, water };
+  // Trunks, for walking into: where each stands and how thick it is at the foot
+  const trunks = trees.map((t) => ({ x: t.x, z: t.z, r: 0.045 * t.s }));
+  return { group, fade, cull, water, height, trunks };
 }

@@ -4,7 +4,6 @@ const LEGEND = [
   ['Lamps in the ledges', 'Rock ledges cross the slope. A lamp marks each gap you can walk through, one on each side of the stream.'],
   ['Strayed companions', 'Their lantern pulses orange through the dark when you are near. Walk up to them, or call out when close, and they follow in a line behind you.'],
   ['Question stones', 'A small rock with a blue light over it, three on every hill and marked on the map. Walk up to one to answer a question about Isha. The clock keeps running while you think.'],
-  ['Elephants', 'They cross the hill in single file and harm no one. You cannot pass until they have gone.'],
   ['Carved stones', 'They stand beside the stepping stones, the only places to cross the stream.'],
   ['Rings of light', 'A teammate has called out from that spot.'],
 ];
@@ -12,8 +11,8 @@ const HILLS = [
   ['Vellai Vinayagar Hill', 'Rock ledges across the slope, with a lamp at each way through.'],
   ['Pambatti Sunai Hill', 'Vazhuku Paarai, the slippery rock: step on it and you slide the way you were going until something stops you.'],
   ['Kai Thatti Sunai Hill', 'A wide stream and spring pools to walk round, and ledges set closer together.'],
-  ['Ottar Samadhi Hill', 'Boulders everywhere, and elephant herds crossing every few moments.'],
-  ['Bheeman Kali Urundai Hill', 'A flatter stretch with no ledges and no lamps, only great rounded rocks in the mist.'],
+  ['Ottar Samadhi Hill', 'The ledge lamps are out and bamboo gates shut every way through. Find a dark gap, walk up to its lamp to light it, and the gate opens.'],
+  ['Bheeman Kali Urundai Hill', 'Open ground in thick mist. The strayed show only for a moment after someone calls out.'],
   ['Aandi Sunai Hill', 'Open ground with few trees. Gusts of wind push you back down the trail.'],
   ['Velliangiri Summit', 'The steepest climb: ledge upon ledge, in mist and wind, to the one light at the top.'],
 ];

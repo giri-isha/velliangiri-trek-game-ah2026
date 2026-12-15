@@ -20,7 +20,7 @@ assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the st
 assert.equal(a.markers.length, 6);
 
 // Directions: from the start of the trail, the route always leads to the top, on open, crowded and big hills alike
-for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 74, h: 50, rocks: 0.05, ledgeGap: 4, groves: 0 }]]) {
+for (const [seed, opts] of [[42], [7, { ledgeGap: 0 }], [9, { thickets: 0.2, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 74, h: 50, ledgeGap: 4, groves: 0 }]]) {
   const m = generateMap(seed, opts), route = routeFrom(m, routeField(m), m.spawn.x, m.spawn.y, 1e4);
   const end = route.at(-1);
   assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);
@@ -28,6 +28,21 @@ for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 
   const field = routeField(m); // and every question stone can be walked to
   assert.equal(m.quizSpots.length, 3);
   for (const q of m.quizSpots) assert.ok(Number.isFinite(field[Math.floor(q.y) * m.w + Math.floor(q.x)]), 'question stone out of reach');
+}
+
+// Companions are led to their trekker the same way: from the trail, round water and rock, to someone up the hill
+{
+  const m = generateMap(42), up = { x: m.goal.x - 3, y: m.goal.y + 2 }, route = routeFrom(m, routeField(m, up), m.spawn.x, m.spawn.y, 1e4);
+  assert.deepEqual([Math.floor(route.at(-1).x), Math.floor(route.at(-1).y)], [Math.floor(up.x), Math.floor(up.y)]);
+  for (const p of route) assert.ok(![2, 5].includes(m.tiles[Math.floor(p.y)][Math.floor(p.x)]), 'companion walks through water or rock');
+}
+// Lamps out: every gate shut, so the top cannot be reached until the lamps are lit
+{
+  const m = generateMap(42, { gates: true }), top = () => routeField(m)[Math.floor(m.spawn.y) * m.w + Math.floor(m.spawn.x)];
+  assert.ok(m.lamps.every((l) => l.lit === false) && m.tiles.flat().filter((t) => t === 7).length === m.lamps.length * 2);
+  assert.equal(top(), Infinity);
+  for (const l of m.lamps) m.tiles[Math.floor(l.y)][Math.floor(l.x) - 1] = m.tiles[Math.floor(l.y)][Math.floor(l.x)] = 1;
+  assert.ok(Number.isFinite(top()));
 }
 
 const PORT = 3999;
@@ -51,7 +66,8 @@ try {
   assert.match(code, /^[A-Z]{4}\d\d$/);
   assert.equal((await mate.emitWithAck('room:join', { code: 'NOPE00', name: 'x', uid: 'mate' })).ok, false);
   assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'sky_1' })).ok, false); // already in the room
-  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, true);
+  const joined = await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' });
+  assert.ok(joined.ok && joined.token);
   sky.emit('hill:pick', 99); // ignored
   sky.emit('hill:pick', 3); // locked until the Kul climbs hill 3
   let lobby; mate.on('room:state', (s) => { lobby = s; });
@@ -131,6 +147,24 @@ try {
   sky.emit('game:start');
   assert.equal((await next).hill, 1);
 
+  // Mid-climb, a trekker whose connection drops keeps their place, and takes it back where they stood
+  mate.emit('player:move', { x: 5.5, y: 6.5 });
+  await new Promise((res) => setTimeout(res, 150));
+  mate.close();
+  await new Promise((res) => setTimeout(res, 150));
+  const back = await connect(), resumed = once(back, 'game:start');
+  // Knowing someone's user ID is not enough to take their place: it needs the seat's secret
+  assert.equal((await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, false);
+  assert.equal((await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate', token: 'x'.repeat(32) })).ok, false);
+  const retaken = await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate', token: joined.token });
+  assert.ok(retaken.ok && retaken.token !== joined.token);
+  const again = await resumed;
+  assert.deepEqual([again.hill, again.you], [1, { x: 5.5, y: 6.5 }]);
+  // Someone never in the room cannot "resume" into it
+  const stranger = await connect();
+  assert.equal((await stranger.emitWithAck('room:join', { code, name: 'S', uid: 'stranger', token: joined.token })).ok, false);
+  stranger.close();
+
   // Progress and points are saved under each trekker's user ID
   const saved = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
   assert.deepEqual([saved.sky_1.unlocked, saved.mate.unlocked, saved.late.unlocked], [1, 1, 0]);
@@ -151,10 +185,10 @@ try {
   assert.ok(html.includes('sky_1') && html.includes(String(hillPoints(saved.sky_1) + 250)), 'sky_1 and their total');
   assert.ok(html.includes('&#60;i&#62;Late') && !html.includes('<i>Late'), 'player names are escaped');
 
-  sky.close(); mate.close();
+  sky.close(); back.close();
   console.log('ok', result);
 } finally {
   clearTimeout(timeout);
   server.kill();
-  fs.rmSync(PROGRESS_FILE, { force: true });
+  fs.rmSync(PROGRESS_FILE, { force: true }); fs.rmSync(PROGRESS_FILE.replace('.json', '-leaderboard.json'), { force: true });
 }

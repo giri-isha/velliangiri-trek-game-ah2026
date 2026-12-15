@@ -42,20 +42,42 @@ function meshes(gltf, size, wide = false) {
   return list;
 }
 
+// A boulder for walling (already turned with its long, flat face along x): 1 wide, base at 0; h and d its height and depth
+function walling(gltf) {
+  const [m] = meshes(gltf, 1, true), s = new THREE.Vector3();
+  m.geo.computeBoundingBox(); m.geo.boundingBox.getSize(s);
+  return { ...m, h: s.y, d: s.z };
+}
+
+// A photo-scanned tree as it comes (its origin at the foot of the trunk), scaled to 1 tall.
+// Its parts in drawing order: trunk, then branches, then leaves (which sway, and blend their cut-out edges smoothly)
+function treeModel(gltf) {
+  const parts = [], box = new THREE.Box3(), rank = (p) => (/leaves/.test(p.mat.name) ? 2 : /branch/.test(p.mat.name) ? 1 : 0);
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => { if (o.isMesh) parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), mat: o.material }); });
+  for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  for (const p of parts) { p.geo.scale(1 / box.max.y, 1 / box.max.y, 1 / box.max.y); p.crown = rank(p) > 0; }
+  for (const p of parts) if (rank(p) === 2) p.mat.alphaToCoverage = true;
+  return parts.sort((a, b) => rank(a) - rank(b));
+}
+
 export const assetsReady = (async () => {
   const gltf = new GLTFLoader(), glb = (f) => gltf.loadAsync(url(f));
-  const [colors, normals, bark, barkN, leaves, sky, env, rock7, rock9, shrub, fern, diya, man, woman] = await Promise.all([
+  const [colors, normals, bark, barkN, sky, env, rock7, rock9, boulderA, boulderB, treeA, treeB, treeC, shrub, fern, diya, man, woman] = await Promise.all([
     Promise.all(GROUND.map((n) => img(`${n}.webp`))), Promise.all(GROUND.map((n) => img(`${n}_n.webp`))),
-    tex('bark.webp', true), tex('bark_n.webp'), tex('leaves.webp', true), tex('sky.webp', true),
+    tex('bark.webp', true), tex('bark_n.webp'), tex('sky.webp', true),
     new HDRLoader().loadAsync(url('sky.hdr')),
-    glb('rock_07.glb'), glb('rock_09.glb'), glb('shrub_03.glb'), glb('fern_02.glb'), glb('brass_diya_lantern.glb'),
+    glb('rock_07.glb'), glb('rock_09.glb'), glb('boulder_a.glb'), glb('boulder_b.glb'),
+    glb('tree_a.glb'), glb('tree_b.glb'), glb('tree_c.glb'), glb('shrub_03.glb'), glb('fern_02.glb'), glb('brass_diya_lantern.glb'),
     glb('people/man.glb'), glb('people/woman.glb'),
   ]);
   sky.mapping = THREE.EquirectangularReflectionMapping;
   env.mapping = THREE.EquirectangularReflectionMapping;
   Object.assign(A, {
-    groundColor: stack(colors, true), groundNormal: stack(normals, false), bark, barkN, leaves, sky, env,
+    groundColor: stack(colors, true), groundNormal: stack(normals, false), bark, barkN, sky, env,
     rocks: [rock7, rock9].map((r) => { const l = meshes(r, 1, true); return { ...l[0], h: l.h }; }),
+    walls: [boulderA, boulderB].map(walling),
+    trees: [treeA, treeB, treeC].map(treeModel),
     shrub: meshes(shrub, 1)[0], fern: meshes(fern, 1)[0], diya: meshes(diya, 1),
     // People: a scene to clone per person, its walk and idle, and how fast the walk goes (metres a second)
     people: Object.fromEntries([['man', man], ['woman', woman]].map(([k, g]) => [k, { scene: g.scene, animations: g.animations, walkSpeed: g.scene.userData.walkSpeed || 2.5 }])),
