@@ -42,13 +42,16 @@ function meshes(gltf, size, wide = false) {
   return list;
 }
 
-// A rock stood on end, 1 tall, its base at 0: about twice as tall as wide, so ledges reach above head height without stretching
-function standing(gltf) {
-  const [m] = meshes(gltf, 1, true), geo = m.geo.clone().rotateX(-Math.PI / 2);
-  geo.computeBoundingBox();
-  const b = geo.boundingBox, h = b.max.y - b.min.y;
-  geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2).scale(1 / h, 1 / h, 1 / h);
-  return { geo, mat: m.mat };
+// A rock turned for walling: its longest side along x and the taller of the other two standing up, 1 wide, base at 0.
+// h and d: its height and depth for that width. Laid end to end, rocks like this close up into a wall.
+function walling(gltf) {
+  const [m] = meshes(gltf, 1, true), geo = m.geo.clone(), s = new THREE.Vector3();
+  const size = () => { geo.computeBoundingBox(); return geo.boundingBox.getSize(s); };
+  if (size().z > s.x) geo.rotateY(Math.PI / 2);
+  if (size().z > s.y) geo.rotateX(Math.PI / 2);
+  const b = (size(), geo.boundingBox), w = s.x;
+  geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2).scale(1 / w, 1 / w, 1 / w);
+  return { geo, mat: m.mat, h: s.y / w, d: s.z / w };
 }
 
 export const assetsReady = (async () => {
@@ -65,7 +68,7 @@ export const assetsReady = (async () => {
   Object.assign(A, {
     groundColor: stack(colors, true), groundNormal: stack(normals, false), bark, barkN, leaves, sky, env,
     rocks: [rock7, rock9].map((r) => { const l = meshes(r, 1, true); return { ...l[0], h: l.h }; }),
-    ledge: standing(rock7),
+    wall: walling(rock7),
     shrub: meshes(shrub, 1)[0], fern: meshes(fern, 1)[0], diya: meshes(diya, 1),
     // People: a scene to clone per person, its walk and idle, and how fast the walk goes (metres a second)
     people: Object.fromEntries([['man', man], ['woman', woman]].map(([k, g]) => [k, { scene: g.scene, animations: g.animations, walkSpeed: g.scene.userData.walkSpeed || 2.5 }])),

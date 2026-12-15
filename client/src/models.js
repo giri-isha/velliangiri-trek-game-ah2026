@@ -55,6 +55,26 @@ export const glowTex = (() => {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 })();
+// A soft, lumpy patch of mist: overlapping faint blobs, fading out at the edge
+export const mistTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 26; i++) {
+    const a = hash(i, 1, 900) * 6.28, d = hash(i, 2, 901) * 34, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d * 0.6, r = 14 + hash(i, 3, 902) * 22;
+    const b = g.createRadialGradient(x, y, 0, x, y, r);
+    b.addColorStop(0, 'rgba(255,255,255,0.22)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = b; g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(c);
+})();
+// Light falling from a flame: bright at the top, fading to nothing towards the ground (v runs up the cone)
+const coneTex = (() => {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const g = c.getContext('2d'), r = g.createLinearGradient(0, 64, 0, 0);
+  r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(1, 'rgba(255,255,255,1)');
+  g.fillStyle = r; g.fillRect(0, 0, 4, 64);
+  return new THREE.CanvasTexture(c);
+})();
 export function glow(color, size, fog = false) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, fog }));
   s.scale.setScalar(size);
@@ -140,7 +160,12 @@ export function makeLamp(big = false) {
   const lamp = diya(0.5, new THREE.MeshBasicMaterial({ color: FIRE, fog: false })); lamp.position.y = 1.78;
   const flame = lamp.userData.flame;
   const halo = glow('#ffab4a', 3.2); halo.position.y = 1.98;
-  g.add(lamp, halo);
+  // The flame's light seen in the air, spreading down to the ground (strongest in mist: see the game loop)
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 1.5, 1.9, 24, 1, true), new THREE.MeshBasicMaterial({
+    color: '#ffb768', alphaMap: coneTex, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  cone.position.y = 0.95;
+  g.add(lamp, halo, cone);
   if (big) {
     g.scale.setScalar(2.2);
     // A column of light standing over the top of the hill, seen from anywhere on it
@@ -151,7 +176,7 @@ export function makeLamp(big = false) {
     g.add(beam);
     g.userData.beam = beam;
   }
-  Object.assign(g.userData, { flame, halo });
+  Object.assign(g.userData, { flame, halo, cone });
   return g;
 }
 
@@ -309,10 +334,26 @@ function treeShape(seed) {
 let TREES; // three tree shapes, made once
 const treeShapes = () => (TREES ??= [1, 2, 3].map(treeShape));
 
+// The lie of the land, in metres: the hill rises towards the top (small z), each rock ledge is a step up to the
+// next terrace, and the slope rolls gently from side to side. Everything that stands on the hill is placed with it.
+export function terrain(map) {
+  const SLOPE = 0.1, STEP = 0.6, ROLL = 0.7;
+  const ledges = [];
+  map.tiles.forEach((row, y) => { if (row.filter((t) => t === 5 || t === 7).length > map.w / 2) ledges.push(y); });
+  // Height along the climb, sampled at each tile's edge and between; past the map it carries on level
+  const rise = (z) => {
+    z = Math.max(0, Math.min(map.h, z));
+    let y = SLOPE * (map.h - z);
+    for (const l of ledges) { const k = Math.max(0, Math.min(1, l + 1 - z)); y += STEP * k * k * (3 - 2 * k); } // a smooth step across the ledge row
+    return y;
+  };
+  return (x, z) => rise(z) + (noise(x / 9, z / 9, 77) - 0.5) * ROLL;
+}
+
 // The hill itself: ground, stream, rocks, thickets, grass, ferns and trees. Returns the group, a fade for the tree crowns, and the water.
 // rocky: the summit, bare stone above the forest
 export function buildHill(map, { rocky = false } = {}) {
-  const group = new THREE.Group();
+  const group = new THREE.Group(), height = terrain(map);
   const tile = (x, z) => map.tiles[Math.max(0, Math.min(map.h - 1, Math.floor(z)))][Math.max(0, Math.min(map.w - 1, Math.floor(x)))];
   const shaded = (x, z) => map.canopy[Math.max(0, Math.min(map.h - 1, Math.floor(z)))][Math.max(0, Math.min(map.w - 1, Math.floor(x)))];
 
@@ -324,7 +365,7 @@ export function buildHill(map, { rocky = false } = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), fine = hash(Math.round(x * 2), Math.round(z * 2), 8);
     const exact = [tile(x - 0.01, z - 0.01), tile(x + 0.01, z - 0.01), tile(x - 0.01, z + 0.01), tile(x + 0.01, z + 0.01)];
-    pos.setY(i, exact.some((t) => WET.has(t)) ? -0.42 : noise(x / 2.2, z / 2.2, 9) * 0.22 + fine * 0.05);
+    pos.setY(i, height(x, z) + (exact.some((t) => WET.has(t)) ? -0.42 : noise(x / 2.2, z / 2.2, 9) * 0.22 + fine * 0.05));
     // Blend over a wobbly half tile, so the edges between surfaces are not straight lines
     const jx = (noise(x * 1.3, z * 1.3, 21) - 0.5) * 0.8, jz = (noise(x * 1.3, z * 1.3, 22) - 0.5) * 0.8, w = [0, 0, 0, 0, 0, 0];
     for (const [ax, az] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
@@ -340,16 +381,21 @@ export function buildHill(map, { rocky = false } = {}) {
   geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, groundMaterial());
   ground.receiveShadow = true;
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshStandardMaterial({
+  // Water: a sheet following the land just under the dry ground, so it shows only where the ground dips for the stream and pools
+  const wgeo = new THREE.PlaneGeometry(gw, gh, gw * SUB, gh * SUB);
+  wgeo.rotateX(-Math.PI / 2); wgeo.translate(map.w / 2, 0, map.h / 2);
+  const wpos = wgeo.attributes.position;
+  for (let i = 0; i < wpos.count; i++) wpos.setY(i, height(wpos.getX(i), wpos.getZ(i)) - 0.24);
+  wgeo.computeVertexNormals();
+  const water = new THREE.Mesh(wgeo, new THREE.MeshStandardMaterial({
     color: '#0e2026', roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.72,
   }));
-  water.rotation.x = -Math.PI / 2; water.position.set(map.w / 2, -0.24, map.h / 2); // well under the dry ground, so far off it never shows through
   group.add(ground, water);
 
   // Scatter: many copies of one shape
   const dummy = new THREE.Object3D(), c = new THREE.Color();
   const place = (o) => {
-    dummy.position.set(o.x, o.y, o.z); dummy.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
+    dummy.position.set(o.x, o.y + height(o.x, o.z), o.z); dummy.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
     dummy.scale.set(o.sx ?? o.s, o.sy ?? o.s, o.sz ?? o.s); dummy.updateMatrix();
     return dummy.matrix;
   };
@@ -375,11 +421,13 @@ export function buildHill(map, { rocky = false } = {}) {
     for (const m of chunks) m.visible = Math.hypot(m.boundingSphere.center.x - x, m.boundingSphere.center.z - z) < reach + m.boundingSphere.radius;
   };
   const rocks = [[], []], ledges = [], shrubs = [], ferns = [], grass = [], trees = [];
+  const roomy = (x, z) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => [0, 4, 6].includes(map.tiles[z + dz]?.[x + dx])));
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const t = map.tiles[z][x], r = (n) => hash(x, z, n), pick = (n) => rocks[r(n) < 0.5 ? 0 : 1];
-    if (t === 5) { // a ledge: a rock filling the tile, taller than a person so it reads as a wall, sometimes a smaller one beside it
-      const s = 2.2 + r(20) * 0.5; // the rock stood on end: about half as wide as tall, so neighbours close up into a wall
-      ledges.push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.15, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s * (1 + r(23) * 0.25), sy: s, sz: s, ry: r(24) * 6 });
+    if (t === 5) { // a ledge: a rock filling the tile, its ends overlapping its neighbours' so the ledge is one unbroken wall
+      // 1 to 1.3 m above the middle of the step (a little more seen from below), sunk 0.3 m so no rock seems to float
+      const W = 1.35 + r(20) * 0.15, H = 1.3 + r(23) * 0.3, D = 1 + r(25) * 0.2;
+      ledges.push({ x: x + 0.5, y: -0.3, z: z + 0.5 + (r(22) - 0.5) * 0.1, sx: W, sy: H / A.wall.h, sz: D / A.wall.d, ry: (r(24) - 0.5) * 0.25 + (r(26) < 0.5 ? 0 : Math.PI) });
       if (r(27) < 0.5) pick(32).push({ x: x + 0.2 + r(28) * 0.6, y: -0.05, z: z + 0.2 + r(29) * 0.6, s: 0.35 + r(30) * 0.2, ry: r(31) * 6 });
     } else if (t === 3) { // stepping stones, flat and wet
       for (let i = 0; i < 3; i++) pick(45 + i).push({ x: x + 0.2 + i * 0.3, y: -0.22, z: z + 0.3 + r(40 + i) * 0.4, sx: 0.36, sy: 0.3, sz: 0.3, ry: r(44 + i) * 6 });
@@ -393,12 +441,13 @@ export function buildHill(map, { rocky = false } = {}) {
       }
       if (map.canopy[z][x] && r(130) < 0.3) ferns.push({ x: x + r(131), y: 0.02, z: z + r(132), s: 0.45 + r(133) * 0.35, ry: r(134) * 6 });
     }
-    if (map.canopy[z][x] && t !== 2 && t !== 3 && t !== 5 && t !== 7 && r(100) < 0.5) {
+    // Trees stand on open ground only, off the trail and out of narrow places, so a trunk (which you cannot walk through) never shuts a way
+    if (map.canopy[z][x] && (t === 0 || t === 4) && roomy(x, z) && r(100) < 0.5) {
       trees.push({ x: x + 0.2 + r(102) * 0.6, y: 0, z: z + 0.2 + r(103) * 0.6, s: 0.85 + r(104) * 0.35, ry: r(106) * 6, kind: Math.floor(r(105) * 3), shown: 1, color: c.setHSL(0.2 + r(107) * 0.06, 0.3, 0.7 + r(108) * 0.3).getStyle() });
     }
   }
   A.rocks.forEach((m, i) => scatter(m.geo, m.mat, rocks[i]));
-  scatter(A.ledge.geo, A.ledge.mat, ledges);
+  scatter(A.wall.geo, A.wall.mat, ledges);
   scatter(A.shrub.geo, A.shrub.mat, shrubs);
   scatter(A.fern.geo, A.fern.mat, ferns, false);
   scatter(grassClump(LITE ? 6 : 9), sway(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), 0.5), grass, false);
@@ -428,5 +477,7 @@ export function buildHill(map, { rocky = false } = {}) {
       t.mesh.instanceMatrix.needsUpdate = true;
     }
   };
-  return { group, fade, cull, water };
+  // Trunks, for walking into: where each stands and how thick it is at the foot
+  const trunks = trees.map((t) => ({ x: t.x, z: t.z, r: 0.2 * t.s }));
+  return { group, fade, cull, water, height, trunks };
 }
