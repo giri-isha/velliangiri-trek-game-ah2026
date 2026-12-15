@@ -12,7 +12,7 @@ export default function Lobby({ lobby, board, onStory }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  const onAck = (res) => { setError(res?.ok ? '' : res?.error || ''); if (res?.code) takeSeat({ code: res.code, name, uid }); };
+  const onAck = (res) => { setError(res?.ok ? '' : res?.error || ''); if (res?.token) takeSeat({ code: res.code, name, uid, token: res.token }); };
   const send = (event, data) => { localStorage.setItem('name', name); localStorage.setItem('uid', uid); socket.emit(event, { ...data, name, uid }, onAck); };
 
   if (!lobby) {

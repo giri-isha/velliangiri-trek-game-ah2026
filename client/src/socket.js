@@ -9,8 +9,8 @@ let connected = false;
 socket.on('connect', () => {
   const again = connected; connected = true;
   if (!seat) return;
-  socket.emit('room:join', { ...seat, resume: true }, (res) => {
-    if (res?.ok) return;
+  socket.emit('room:join', seat, (res) => {
+    if (res?.ok) return takeSeat({ ...seat, token: res.token }); // a fresh secret each time
     seat = null; sessionStorage.removeItem('seat');
     if (again) location.reload(); // the room has gone on without you: start afresh
   });

@@ -66,7 +66,8 @@ try {
   assert.match(code, /^[A-Z]{4}\d\d$/);
   assert.equal((await mate.emitWithAck('room:join', { code: 'NOPE00', name: 'x', uid: 'mate' })).ok, false);
   assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'sky_1' })).ok, false); // already in the room
-  assert.equal((await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, true);
+  const joined = await mate.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' });
+  assert.ok(joined.ok && joined.token);
   sky.emit('hill:pick', 99); // ignored
   sky.emit('hill:pick', 3); // locked until the Kul climbs hill 3
   let lobby; mate.on('room:state', (s) => { lobby = s; });
@@ -152,12 +153,16 @@ try {
   mate.close();
   await new Promise((res) => setTimeout(res, 150));
   const back = await connect(), resumed = once(back, 'game:start');
-  assert.equal((await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, true);
+  // Knowing someone's user ID is not enough to take their place: it needs the seat's secret
+  assert.equal((await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate' })).ok, false);
+  assert.equal((await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate', token: 'x'.repeat(32) })).ok, false);
+  const retaken = await back.emitWithAck('room:join', { code, name: 'Mate', uid: 'mate', token: joined.token });
+  assert.ok(retaken.ok && retaken.token !== joined.token);
   const again = await resumed;
   assert.deepEqual([again.hill, again.you], [1, { x: 5.5, y: 6.5 }]);
   // Someone never in the room cannot "resume" into it
   const stranger = await connect();
-  assert.equal((await stranger.emitWithAck('room:join', { code, name: 'S', uid: 'stranger', resume: true })).ok, false);
+  assert.equal((await stranger.emitWithAck('room:join', { code, name: 'S', uid: 'stranger', token: joined.token })).ok, false);
   stranger.close();
 
   // Progress and points are saved under each trekker's user ID

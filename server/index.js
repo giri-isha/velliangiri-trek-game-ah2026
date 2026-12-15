@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { generateMap, TILE } from './map.js';
 import { BLOCKED, routeField, routeFrom } from '../client/src/route.js';
@@ -105,7 +106,7 @@ function makeCode() {
 function lobbyState(room) {
   return {
     code: room.code, kul: room.kul, hill: room.hill, hills: HILLS.map((h) => h.name), unlocked: unlocked(room), hostId: room.hostId, phase: room.phase,
-    players: Object.values(room.players).map(({ id, name }) => ({ id, name })),
+    players: Object.values(room.players).map(({ id, name }) => ({ id, name })), // never the seat secrets
   };
 }
 
@@ -113,8 +114,12 @@ io.on('connection', (socket) => {
   let room = null;
 
   const userId = (uid) => String(uid ?? '').trim().toLowerCase();
+  // A seat's secret: only the browser given it can take the seat back after a dropped connection (user IDs are not secret)
+  const newToken = () => crypto.randomBytes(24).toString('base64url');
+  const tokenMatches = (p, token) => typeof token === 'string' && token.length === p.token.length
+    && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(p.token));
   function addPlayer(name, uid) {
-    room.players[socket.id] = { id: socket.id, uid, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0 };
+    room.players[socket.id] = { id: socket.id, uid, name: String(name || 'Pilgrim').slice(0, 16), x: 0, y: 0, token: newToken() };
     Object.assign(stat(uid), { name: room.players[socket.id].name, kul: room.kul, lastSeen: Date.now() });
     saveStats();
     socket.join(room.code);
@@ -147,26 +152,26 @@ io.on('connection', (socket) => {
     newRun(room);
     rooms.set(room.code, room);
     addPlayer(name, uid);
-    ack?.({ ok: true, code: room.code });
+    ack?.({ ok: true, code: room.code, token: room.players[socket.id].token });
   });
 
-  socket.on('room:join', ({ code, name, uid, resume } = {}, ack) => {
+  socket.on('room:join', ({ code, name, uid, token } = {}, ack) => {
     if (room) return;
     uid = userId(uid);
     if (!USER_ID.test(uid)) return ack?.({ ok: false, error: 'Choose a user ID: 3 to 24 letters, numbers, dots, dashes or underscores' });
     const r = rooms.get(String(code || '').trim().toUpperCase());
     if (!r) return ack?.({ ok: false, error: 'Room not found' });
-    // Back after a dropped connection or a reload: take your place again, mid-climb too.
-    // resume: this browser was in the room, so it may also take over a place whose old connection has not dropped yet.
+    // Back after a dropped connection or a reload: with the seat's secret, take your place again, mid-climb too,
+    // even if the old connection has not been noticed to drop yet. A new secret each time.
     const held = Object.values(r.players).find((p) => p.uid === uid);
-    if (held && (held.away || resume)) { room = r; takeBack(held); return ack?.({ ok: true, code: r.code }); }
-    if (resume) return ack?.({ ok: false, error: 'Your place in the room has gone' });
+    if (held && tokenMatches(held, token)) { room = r; held.token = newToken(); takeBack(held); return ack?.({ ok: true, code: r.code, token: held.token }); }
+    if (token !== undefined) return ack?.({ ok: false, error: 'Your place in the room has gone' });
     if (r.phase !== 'lobby') return ack?.({ ok: false, error: 'Round in progress, try again soon' });
     if (Object.keys(r.players).length >= 4) return ack?.({ ok: false, error: 'Room is full' });
     if (held) return ack?.({ ok: false, error: 'That user ID is already in this room' });
     room = r;
     addPlayer(name, uid);
-    ack?.({ ok: true, code: r.code });
+    ack?.({ ok: true, code: r.code, token: room.players[socket.id].token });
   });
 
   // The host may start the journey from any hill the Kul has reached; that begins a fresh run
