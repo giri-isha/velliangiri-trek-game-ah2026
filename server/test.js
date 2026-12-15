@@ -20,7 +20,7 @@ assert.equal(a.lamps.length, 8); // four ledges, a way up on each side of the st
 assert.equal(a.markers.length, 6);
 
 // Directions: from the start of the trail, the route always leads to the top, on open, crowded and big hills alike
-for (const [seed, opts] of [[42], [7, { domes: 16, ledgeGap: 0 }], [9, { rocks: 0.13, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 74, h: 50, rocks: 0.05, ledgeGap: 4, groves: 0 }]]) {
+for (const [seed, opts] of [[42], [7, { ledgeGap: 0 }], [9, { thickets: 0.2, pools: 16, streamW: 4, ledgeGap: 5 }], [3, { w: 74, h: 50, ledgeGap: 4, groves: 0 }]]) {
   const m = generateMap(seed, opts), route = routeFrom(m, routeField(m), m.spawn.x, m.spawn.y, 1e4);
   const end = route.at(-1);
   assert.deepEqual([Math.floor(end.x), Math.floor(end.y)], [Math.floor(m.goal.x), Math.floor(m.goal.y)]);

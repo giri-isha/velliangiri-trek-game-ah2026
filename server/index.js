@@ -15,19 +15,19 @@ const io = new Server(httpServer);
 
 // The seven hills of Velliangiri, in the order they are climbed. Each has its own obstacle.
 const HILLS = [
-  { name: 'Vellai Vinayagar Hill', w: 48, h: 35, pilgrims: 2, seconds: 320, mistEvery: 999, herdEvery: 999,
+  { name: 'Vellai Vinayagar Hill', w: 48, h: 35, pilgrims: 2, seconds: 320, mistEvery: 999,
     intro: 'The steep climb begins. Rock ledges bar the slope, and a lamp marks each way through. Two of your group went ahead and strayed. Find them on the way.' },
-  { name: 'Pambatti Sunai Hill', w: 52, h: 37, pilgrims: 3, seconds: 360, mistEvery: 999, herdEvery: 45, slick: 20, pools: 4,
+  { name: 'Pambatti Sunai Hill', w: 52, h: 37, pilgrims: 3, seconds: 360, mistEvery: 999, slick: 20, pools: 4,
     intro: 'Past the spring of Pambatti Sunai lies Vazhuku Paarai, the slippery rock. On wet rock you slide the way you were going until something stops you.' },
-  { name: 'Kai Thatti Sunai Hill', w: 56, h: 39, pilgrims: 3, seconds: 390, mistEvery: 90, herdEvery: 60, streamW: 4, pools: 16, ledgeGap: 5,
+  { name: 'Kai Thatti Sunai Hill', w: 56, h: 39, pilgrims: 3, seconds: 390, mistEvery: 90, streamW: 4, pools: 16, ledgeGap: 5,
     intro: 'Uneven stone steps, and spring water everywhere. The stream runs wide here: cross on the stepping stones, and walk round the pools.' },
-  { name: 'Ottar Samadhi Hill', w: 60, h: 41, pilgrims: 4, seconds: 420, mistEvery: 120, herdEvery: 14, rocks: 0.13,
-    intro: 'Stone steps choked with boulders. Thread your way between the rocks, and stand still when the elephants cross.' },
-  { name: 'Bheeman Kali Urundai Hill', w: 65, h: 43, pilgrims: 4, seconds: 450, mist0: 1, mistEvery: 70, herdEvery: 30, ledgeGap: 0, domes: 36,
-    intro: 'A flatter stretch, named for a great rounded rock. No ledges and no lamps here: only huge boulders looming out of the mist. Nobody walks alone.' },
-  { name: 'Aandi Sunai Hill', w: 70, h: 46, pilgrims: 5, seconds: 480, mistEvery: 100, herdEvery: 30, groves: 0.25, pools: 7, wind: 2.2,
+  { name: 'Ottar Samadhi Hill', w: 60, h: 41, pilgrims: 4, seconds: 420, mistEvery: 120, thickets: 0.2,
+    intro: 'Stone steps choked with thorn scrub. Thickets slow you to half pace: find the open ground between them.' },
+  { name: 'Bheeman Kali Urundai Hill', w: 65, h: 43, pilgrims: 4, seconds: 450, mist0: 1, mistEvery: 70, ledgeGap: 0,
+    intro: 'A flatter stretch, named for a great rounded rock. No ledges and no lamps here: only open ground lost in the mist. Nobody walks alone.' },
+  { name: 'Aandi Sunai Hill', w: 70, h: 46, pilgrims: 5, seconds: 480, mistEvery: 100, groves: 0.25, pools: 7, wind: 2.2,
     intro: 'The trail leaves the trees and runs on towards the spring of Aandi Sunai. In the open the wind comes in gusts and pushes you back.' },
-  { name: 'Velliangiri Summit', w: 74, h: 50, pilgrims: 5, seconds: 540, mist0: 1, mistEvery: 80, herdEvery: 24, rocks: 0.05, ledgeGap: 4, wind: 1.2, groves: 0,
+  { name: 'Velliangiri Summit', w: 74, h: 50, pilgrims: 5, seconds: 540, mist0: 1, mistEvery: 80, ledgeGap: 4, wind: 1.2, groves: 0,
     intro: 'The last and steepest ascent, ledge upon ledge, in mist and wind. One light burns at the summit. Arrive together.' },
 ];
 const PILGRIM_SPEED = Number(process.env.PILGRIM_SPEED) || 3.4; // tiles/s
@@ -38,7 +38,6 @@ const BLOCKED = new Set([2, 5]); // water, rock
 const SECONDS_OVERRIDE = Number(process.env.ROUND_SECONDS) || 0; // quick rounds for testing
 const TICK_MS = 1000 / 15;
 const BIRDS = ['KITE', 'HAWK', 'SWAN', 'DOVE', 'WREN', 'IBIS', 'TEAL', 'LARK', 'MYNA', 'CROW'];
-const HERD_SPEED = 0.7, HERD_GAP = 2.2, HERD_SIZE = 4; // tiles/s, tiles between elephants
 const rooms = new Map();
 // User ID → that trekker's record: the highest hill they may start from, and their points for the admin page.
 // Kept in JSON files so they outlive a restart. A redeploy wipes the app's own disk: on Railway attach a volume
@@ -226,7 +225,7 @@ function startGame(room) {
   const { pilgrims, ...map } = generateMap(Date.now(), ch);
   room.phase = 'playing';
   room.quiz = null;
-  room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0, herd: [], nextHerdAt: ch.herdEvery,
+  room.game = { map, pilgrims, ch, seconds, feathers: 0, startedAt: Date.now(), timeLeft: seconds, mist: 0,
     spots: map.quizSpots.map((s) => ({ ...s, n: nextQuestion(room), open: new Set(), done: new Set(), right: new Set() })) };
   for (const p of Object.values(room.players)) { p.x = map.spawn.x; p.y = map.spawn.y; }
   io.to(room.code).emit('room:state', lobbyState(room));
@@ -240,15 +239,6 @@ function tick(room) {
   g.timeLeft = Math.max(0, g.seconds - (Date.now() - g.startedAt) / 1000);
   const elapsed = g.seconds - g.timeLeft;
   g.mist = Math.min(3, (g.ch.mist0 || 0) + Math.floor(elapsed / g.ch.mistEvery));
-
-  // Elephant herd: walks single file up from below the map, across the path, into the forest.
-  // Nothing hurts anyone; pilgrims simply wait for it to pass.
-  if (!g.herd.length && elapsed >= g.nextHerdAt) {
-    const x = 8 + Math.floor(Math.random() * (g.map.w - 12)) + 0.5;
-    g.herd = Array.from({ length: HERD_SIZE }, (_, i) => ({ x, y: g.map.h + 1 + i * HERD_GAP, calf: i === HERD_SIZE - 1 }));
-  }
-  for (const e of g.herd) e.y -= HERD_SPEED * dt;
-  if (g.herd.length && g.herd.at(-1).y < g.map.h - 13) { g.herd = []; g.nextHerdAt = elapsed + g.ch.herdEvery; }
 
   const players = Object.values(room.players);
   const chainEnd = {}; // companions walk in a line behind the trekker who found them
@@ -264,7 +254,7 @@ function tick(room) {
       const target = chainEnd[leader.id] || leader;
       chainEnd[leader.id] = pg;
       const d = dist(target, pg);
-      if (d > 0.9 && dist(leader, pg) < FOLLOW_RANGE && !g.herd.some((e) => dist(e, pg) < 1.5)) {
+      if (d > 0.9 && dist(leader, pg) < FOLLOW_RANGE) {
         // ponytail: no pathfinding, companions walk straight at their leader and slide along water and rock
         const slow = g.map.tiles[Math.floor(pg.y)][Math.floor(pg.x)] === 4 ? 0.5 : 1;
         const step = Math.min(d - 0.9, PILGRIM_SPEED * slow * dt);
@@ -281,7 +271,6 @@ function tick(room) {
   io.to(room.code).emit('game:tick', {
     players: players.map(({ id, name, x, y }) => ({ id, name, x, y })),
     pilgrims: g.pilgrims,
-    elephants: g.herd,
     feathers: g.feathers,
     timeLeft: Math.ceil(g.timeLeft),
     mist: g.mist,

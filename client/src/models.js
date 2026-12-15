@@ -1,5 +1,5 @@
 // Everything in the 3D world is built here: the hill from CC0 photo-scanned textures and models (assets.js),
-// the people, elephants and lamps from simple shapes.
+// the people and lamps from simple shapes.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -116,31 +116,6 @@ export function animatePerson(g, phase, moving, lit = true) {
   u.lantern.position.copy(g.worldToLocal(u.hand.getWorldPosition(handAt))).y -= 0.32;
   if (lit) u.flame.color.copy(FIRE); else u.flame.color.set('#5a4a30');
   u.halo.visible = lit;
-}
-
-export function makeElephant(calf) {
-  const g = new THREE.Group(), hide = mat('#6f6a70', { roughness: 1, ...textured('rock', 1.5, 3, 3) }), dark = mat('#5b565c', { roughness: 1, ...textured('rock', 1.5, 2, 2) });
-  const body = part(new THREE.SphereGeometry(1, 14, 10), hide, 0, 1.75); body.scale.set(0.95, 0.9, 1.5);
-  const head = part(new THREE.SphereGeometry(0.62, 12, 10), hide, 0, 2.05, -1.55); head.scale.set(1, 1.1, 0.95);
-  g.add(body, head);
-  const legs = [[-0.55, -0.85], [0.55, -0.85], [-0.55, 0.9], [0.55, 0.9]].map(([x, z]) => {
-    const leg = part(new THREE.CylinderGeometry(0.27, 0.3, 1.2, 8), dark, x, 0.6, z); g.add(leg); return leg;
-  });
-  for (const side of [-1, 1]) {
-    const ear = part(new THREE.SphereGeometry(0.55, 10, 8), dark, side * 0.72, 2.1, -1.3); ear.scale.set(0.16, 1, 0.8); ear.rotation.y = side * 0.5;
-    const tusk = part(new THREE.ConeGeometry(0.06, 0.6, 6), mat('#efe6d2'), side * 0.3, 1.55, -2.05); tusk.rotation.x = -2.0;
-    g.add(ear); if (!calf) g.add(tusk);
-  }
-  const trunk = new THREE.Group(); trunk.position.set(0, 1.95, -2.05);
-  [0.24, 0.2, 0.16, 0.12].forEach((r, i) => trunk.add(part(new THREE.SphereGeometry(r, 8, 6), hide, 0, -i * 0.36, -Math.sin(i * 0.5) * 0.12)));
-  g.add(trunk, part(new THREE.CylinderGeometry(0.03, 0.02, 0.8, 5), dark, 0, 1.6, 1.5));
-  g.scale.setScalar(calf ? 0.5 : 0.85);
-  g.userData = { legs, trunk };
-  return g;
-}
-export function animateElephant(g, phase) {
-  g.userData.legs.forEach((leg, i) => { leg.position.y = 0.6 + Math.max(0, Math.sin(phase * 2.4 + (i % 3) * 2.1)) * 0.12; });
-  g.userData.trunk.rotation.x = Math.sin(phase * 1.2) * 0.2;
 }
 
 // The brass diya lantern model, size tall, its flame drawn with flameMat (so each can flicker and go out on its own)
@@ -388,16 +363,15 @@ export function buildHill(map, { rocky = false } = {}) {
   const rocks = [[], []], shrubs = [], ferns = [], grass = [], trees = [];
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const t = map.tiles[z][x], r = (n) => hash(x, z, n), pick = (n) => rocks[r(n) < 0.5 ? 0 : 1];
-    if (t === 5) { // a ledge: a big rock filling the tile, sometimes a smaller one beside it
-      const s = 1.15 + r(20) * 0.4;
-      pick(26).push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.12, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s, sy: s * (0.9 + r(23) * 0.6), sz: s, ry: r(24) * 6 });
+    if (t === 5) { // a ledge: a rock filling the tile, taller than a person so it reads as a wall, sometimes a smaller one beside it
+      const s = 1.15 + r(20) * 0.4, k = r(26) < 0.5 ? 0 : 1;
+      rocks[k].push({ x: x + 0.5 + (r(21) - 0.5) * 0.2, y: -0.12, z: z + 0.5 + (r(22) - 0.5) * 0.2, sx: s, sy: (2 + r(23) * 0.5) / A.rocks[k].h, sz: s, ry: r(24) * 6 });
       if (r(27) < 0.5) pick(32).push({ x: x + 0.2 + r(28) * 0.6, y: -0.05, z: z + 0.2 + r(29) * 0.6, s: 0.35 + r(30) * 0.2, ry: r(31) * 6 });
     } else if (t === 3) { // stepping stones, flat and wet
       for (let i = 0; i < 3; i++) pick(45 + i).push({ x: x + 0.2 + i * 0.3, y: -0.22, z: z + 0.3 + r(40 + i) * 0.4, sx: 0.36, sy: 0.3, sz: 0.3, ry: r(44 + i) * 6 });
     } else if (t === 4) { // a thicket
       shrubs.push({ x: x + 0.3 + r(54) * 0.4, y: -0.05, z: z + 0.3 + r(58) * 0.4, s: 1.1 + r(50) * 0.5, ry: r(62) * 6, color: c.setHSL(0.25, 0.2, 0.75 + r(66) * 0.25).getStyle() });
-    } else if (t === 0 && rocky && r(120) < 0.12) { // loose stones on the bare summit
-      pick(125).push({ x: x + r(121), y: -0.03, z: z + r(122), s: 0.18 + r(123) * 0.2, ry: r(124) * 6 });
+
     } else if (t === 0) {
       const clumps = (rocky ? 0.6 : 3) * (LITE ? 0.4 : 1);
       for (let i = 0, k = 300; i < Math.floor(clumps + r(299)); i++, k += 5) {

@@ -4,7 +4,7 @@ import Scene from './Scene';
 const SLIDES = [
   { mood: 'dawn', cast: 'none', text: 'Velliangiri: seven hills rising one behind another out of the forest. People have climbed them on foot for longer than anyone can remember.' },
   { mood: 'fall', cast: 'none', text: 'Your group sets out at dusk, when the heat of the day has gone. Each hill is steeper than the one before.' },
-  { mood: 'night', cast: 'none', text: 'Nobody climbs alone. Out there are rock ledges, cold water, elephants and mist, and a lantern burns brighter beside another.' },
+  { mood: 'night', cast: 'none', text: 'Nobody climbs alone. Out there are rock ledges, cold water and mist, and a lantern burns brighter beside another.' },
   { mood: 'night', cast: 'none', text: 'Some of your companions went on ahead and have strayed from the trail. Find them on the way, and take them with you.' },
   { mood: 'sunrise', cast: 'none', text: 'Seven hills. One group. Walk together, and stand at the top before the night runs out.' },
 ];

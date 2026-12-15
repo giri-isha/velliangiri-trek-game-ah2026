@@ -9,7 +9,7 @@ import { A, LITE } from './assets';
 import { socket } from './socket';
 import { sfx, startAmbient, toggleMute } from './sound';
 import {
-  hash, buildHill, makePerson, animatePerson, makeElephant, animateElephant, makeLamp, makeShrine, glow, glowTex, nameTag,
+  hash, buildHill, makePerson, animatePerson, makeLamp, makeShrine, glow, glowTex, nameTag,
   companionLook, MY_LOOK, MATE_LOOK, WIND,
 } from './models';
 import End from './End';
@@ -22,7 +22,6 @@ const SPEED = 4; // tiles per second
 const TURN = 2.4; // first-person turning, radians per second
 const LIGHT = 4.4, LIGHT_PER_MATE = 0.9, LIGHT_PER_MIST = 0.6, LIGHT_MIN = 2.6; // lantern reach, tiles
 const TOGETHER = 5; // a teammate this close makes both lanterns burn brighter
-const HERD_RADIUS = 1.3; // how close you can get to an elephant
 const HEARING = 11; // tiles within which a strayed companion's lantern shows through the dark
 const ANSWER_MS = 5000; // after anyone calls out, every strayed companion shows on the map this long
 const LAMP_LIGHTS = 6; // real lights shared among the nearest lamps
@@ -184,7 +183,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
     mm.width = mm.height = C * 2;
     mg.imageSmoothingEnabled = false;
 
-    let state = { players: [], pilgrims: [], elephants: [], timeLeft: game.seconds, mist: 0 };
+    let state = { players: [], pilgrims: [], timeLeft: game.seconds, mist: 0 };
     const me = { ...map.spawn };
     if (import.meta.env.DEV) window.me = me; // lets a dev-server test script move you, like window.socket
     const keys = {};
@@ -209,7 +208,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         seen[p.id] = p.state;
       }
       if (s.mist > state.mist) { sfx.mist(); say('The mist thickens. Stay close to each other.'); }
-      if (s.elephants.length && !state.elephants.length) { sfx.herd(); say('Elephants are crossing. Wait for them to pass.'); }
       state = s;
       // Only re-render React when the HUD numbers actually change
       setHud((h) => (h.found === found && h.timeLeft === s.timeLeft && h.mist === s.mist
@@ -279,11 +277,7 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       const push = -game.wind * 0.8 * Math.max(0, Math.sin(now / 1700));
       if (!dx && !dy && !push) { slide = { dx: 0, dy: 0 }; return; }
       if (dx || dy) { meMovedAt = now; facing = Math.atan2(dx, dy); if (!povRef.current) yaw = Math.atan2(dx, -dy); }
-      // Elephants block the way, but you can always back off if one walks up to you
-      const free = (x, y) => walkable(map, x, y) && !state.elephants.some((e) => {
-        const d = Math.hypot(e.x - x, e.y - y);
-        return d < HERD_RADIUS && d < Math.hypot(e.x - me.x, e.y - me.y);
-      });
+      const free = (x, y) => walkable(map, x, y);
       const speed = SPEED * (tile === THICKET ? 0.5 : tile === SLICK ? 1.5 : 1);
       const ox = me.x, oy = me.y;
       const nx = me.x + (dx * speed + push) * dt, ny = me.y + dy * speed * dt;
@@ -363,13 +357,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
         a.beacon.visible = lost && Math.hypot(p.x - me.x, p.y - me.y) < HEARING;
         a.beacon.scale.setScalar(2.2 + Math.sin(t * 2.4 + p.id) * 0.7);
       }
-      s.elephants.forEach((e, i) => {
-        const key = 'e' + i; live.add(key);
-        const a = actor(key, () => { const model = makeElephant(e.calf); model.position.set(e.x, 0.1, e.y); scene.add(model); return { model }; });
-        a.model.position.x += (e.x - a.model.position.x) * ease(12); a.model.position.z += (e.y - a.model.position.z) * ease(12);
-        a.model.visible = e.y > map.h - 13; // they walk off into the forest
-        animateElephant(a.model, t + i);
-      });
       for (const key of Object.keys(actors)) if (!live.has(key)) drop(key);
 
       // Lamps: every flame flickers, and the nearest few cast real light
@@ -443,7 +430,6 @@ export default function Game({ game, kul, isHost, result, board, onExit }) {
       // Lamps: the ways through the ledges
       for (const l of map.lamps) { const p = at(l.x, l.y); if (!p.off) { dot(p, 5, 'rgba(255, 174, 90, 0.3)'); dot(p, 2.6, '#ffae5a'); } }
       map.quizSpots.forEach((q, i) => { const p = at(q.x, q.y); if (!p.off && !spotsDone.current.has(i)) { dot(p, 5.5, 'rgba(159, 232, 255, 0.3)'); dot(p, 3, '#9fe8ff'); } });
-      for (const e of s.elephants) { const p = at(e.x, e.y); if (!p.off && e.y < map.h) dot(p, 3.4, '#c9c9d2'); }
       for (const m of mates) { const p = at(m.x, m.y); if (!p.off) { dot(p, 4, '#050814'); dot(p, 3, '#9fc3ff'); } }
       // Companions: those walking with the group, and the strayed, who are the task
       for (const pg of s.pilgrims) {

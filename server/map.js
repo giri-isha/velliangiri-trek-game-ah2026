@@ -16,8 +16,8 @@ export function generateMap(seed = Date.now(), opts) {
 }
 
 function build(seed, {
-  w: W = 60, h: H = 40, pilgrims: PILGRIMS = 8, rocks = 0.03, thickets = 0.07,
-  streamW = 2, ledgeGap = 6, pools = 0, domes = 0, slick = 0, groves: GROVES = 1, quizSpots: SPOTS = 3,
+  w: W = 60, h: H = 40, pilgrims: PILGRIMS = 8, thickets = 0.07,
+  streamW = 2, ledgeGap = 6, pools = 0, slick = 0, groves: GROVES = 1, quizSpots: SPOTS = 3,
 } = {}) {
   const rand = mulberry32(seed);
   const grid = (v) => Array.from({ length: H }, () => Array(W).fill(v));
@@ -66,15 +66,11 @@ function build(seed, {
   const goal = { x: W - 6.5, y: 2.5 };
   for (let y = 1; y <= 3; y++) for (let x = W - 8; x <= W - 6; x++) tiles[y][x] = TILE.PATH;
 
-  // Rocks (blocked) and thickets (slow) on open grass
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (tiles[y][x] !== TILE.GRASS) continue;
-    const r = rand();
-    if (r < rocks) tiles[y][x] = TILE.ROCK;
-    else if (r < rocks + thickets) tiles[y][x] = TILE.THICKET;
-  }
+  // Thickets (slow) on open grass. Rock is only ever a ledge, so every wall you meet is one you can see.
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (tiles[y][x] === TILE.GRASS && rand() < thickets) tiles[y][x] = TILE.THICKET;
 
-  // Round patches of something else on the open slope: spring pools, great boulders, wet slippery rock
+  // Round patches of something else on the open slope: spring pools, wet slippery rock
   const patch = (count, rMin, rMax, tile) => {
     for (let i = 0; i < count; i++) {
       const cx = 3 + rand() * (W - 6), cy = 5 + rand() * (H - 18), r = rMin + rand() * (rMax - rMin);
@@ -83,7 +79,6 @@ function build(seed, {
     }
   };
   patch(pools, 1.2, 2.1, TILE.WATER);
-  patch(domes, 1.5, 2.6, TILE.ROCK);
   patch(slick, 2, 3.4, TILE.SLICK);
 
   // Forest canopy, in groves
